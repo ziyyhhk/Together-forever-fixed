@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "togetherforever.mixin.client",
+	"compatibilityLevel": "JAVA_22",
+	"client": [
+		"MultiPlayerGameModeMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

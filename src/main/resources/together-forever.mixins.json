@@ -1,0 +1,18 @@
+{
+	"required": true,
+	"package": "togetherforever.mixin",
+	"compatibilityLevel": "JAVA_22",
+	"mixins": [
+		"InventoryBackingMixin",
+		"EntityEquipmentBackingMixin",
+		"ServerPlayerMixin",
+		"LivingEntityMixin",
+		"ThrownEnderpearlMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

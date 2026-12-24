@@ -1,0 +1,39 @@
+{
+	"schemaVersion": 1,
+	"id": "together-forever",
+	"version": "${version}",
+	"name": "Together Forever Fixed",
+	"description": "Performance rewrite: link friends with a lead and stay chained together with shared inventory, health, hunger and lives. Server-authoritative for Minecraft 26.1 (Fabric).",
+	"authors": [
+		"joel (original mod)",
+		"ziyyhhk (fixed rewrite)"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/ziyyhhk/Together-forever-fixed"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/together-forever/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			"togetherforever.TogetherForever"
+		],
+		"client": [
+			"togetherforever.TogetherForeverClient"
+		]
+	},
+	"mixins": [
+		"together-forever.mixins.json",
+		{
+			"config": "together-forever.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.18.4",
+		"minecraft": "~26.1",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

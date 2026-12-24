@@ -1,0 +1,78 @@
+# Together Forever Fixed
+
+A performance rewrite of the **Together Forever** challenge mod for
+**Minecraft 26.1 (Fabric)**. Link up with your friends using a **lead**,
+stay chained together, and share everything — inventory, hotbar, health,
+hunger and lives. Works with 2 or more players.
+
+> This is a fan-made fixed rewrite of the original Together Forever mod
+> by joel (CC0-1.0). Not affiliated with Mojang or Fabric.
+
+## How to play
+
+| Action | How |
+| --- | --- |
+| Link to a friend | Hold a **lead** and right-click them (uses 1 lead) |
+| Unlink | Right-click a linked friend with **shears** (cuts the lead, you get the lead back) |
+| Stay together | You can't move more than **7 blocks** away from anyone you're linked to — a vanilla-style lead line is drawn between you |
+
+Linked players form a chain, so you can link a whole group friend-to-friend
+(A–B, B–C, …) and everyone stays together. Going through a portal or
+logging back in pulls the group back together, dying together means
+everyone dies together, and you respawn together.
+
+## Installing
+
+- **Server:** put the jar in the server's `mods/` folder. This is where
+  all the linking, shared inventory/stats and tether checks run, so the
+  server stays in charge even for players without the mod.
+- **Players:** put the same jar in each player's `mods/` folder too.
+  Clients with the mod get the smooth lead rendering and pull. Without
+  it, the server still enforces the chain, you just won't see the lead line.
+
+Requirements: Minecraft **26.1**, Fabric Loader, Fabric API, Java 25.
+
+## Downloading the jar
+
+The jar is built by GitHub Actions (Gradle is never run locally):
+
+1. Open the **Actions** tab → latest successful `build` run → download the
+   `together-forever-fixed` artifact, **or**
+2. Grab it from **Releases** (a release is published for every `v*` tag).
+
+## Building locally (optional)
+
+```bash
+./gradlew build
+```
+
+Requires JDK 25. The mod jar lands in `build/libs/`.
+
+## What was fixed / why it's fast now
+
+The original mod recomputed an expensive block-routing path solve every
+tick, scanned for hostiles/crops along the chain every tick, copied the
+whole shared inventory every tick, and synced stats every tick. This
+rewrite keeps the same gameplay with a lean design:
+
+- **No path solver** — links are straight leads (like vanilla leashing),
+  enforced directly by distance checks on the server. The client only
+  draws a cheap sagging lead ribbon with the vanilla leash render type.
+- **Server-authoritative tether** — one distance check per link per tick
+  with primitive math; a gentle pull is applied when stretched, and a
+  teleport correction only happens if someone gets *way* too far away.
+- **Shared inventory without copying** — linked players literally share
+  the same inventory/equipment backing lists. A signature check every
+  5 ticks (no `ItemStack` copies) detects changes and only then syncs
+  the group and saves a snapshot.
+- **Shared health/hunger** — synced every 4 ticks using per-group deltas,
+  so one friend's damage, healing or eating applies to everyone.
+- **Cached groups** — connected groups are rebuilt only when a link is
+  added/removed, never per tick.
+- **Payloads only on change** — link sync packets are sent when a link is
+  created/cut or a player joins/respawns, never per tick.
+
+## Credits
+
+- Original mod: **joel** (Together Forever 3.0.0 for 26.1, CC0-1.0)
+- This fixed rewrite: **ziyyhhk**
