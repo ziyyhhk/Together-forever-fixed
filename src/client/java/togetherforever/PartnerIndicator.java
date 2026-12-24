@@ -1,4 +1,4 @@
-package togetherforever;
+﻿package togetherforever;
 
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
@@ -25,6 +25,13 @@ public final class PartnerIndicator implements HudElement {
    private final Vector4f clip = new Vector4f();
 
    public void extractRenderState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
+      try {
+         this.render(graphics);
+      } catch (Throwable ignored) {
+      }
+   }
+
+   private void render(GuiGraphicsExtractor graphics) {
       Minecraft mc = Minecraft.getInstance();
       LocalPlayer me = mc.player;
       if (mc.level == null || me == null || mc.options.hideGui || ClientChainManager.links.isEmpty()) {

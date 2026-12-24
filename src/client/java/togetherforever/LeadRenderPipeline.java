@@ -1,4 +1,4 @@
-package togetherforever;
+﻿package togetherforever;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;
@@ -55,7 +55,7 @@ public class LeadRenderPipeline {
    private long frameCounter;
 
    public void register() {
-      LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> this.render(context));
+      LevelRenderEvents.AFTER_SOLID_FEATURES.register(this::render);
    }
 
    private void render(LevelRenderContext context) {
@@ -72,196 +72,199 @@ public class LeadRenderPipeline {
       double swayTime = System.currentTimeMillis() * 0.0022;
 
       for (ChainPayload link : ClientChainManager.links) {
-         Player first = mc.level.getPlayerByUUID(link.player1());
-         Player second = mc.level.getPlayerByUUID(link.player2());
-         if (first == null || second == null) {
-            continue;
-         }
-         Vec3 start = waist(first, partialTick);
-         Vec3 end = waist(second, partialTick);
-         double startX = start.x - cameraPos.x;
-         double startY = start.y - cameraPos.y;
-         double startZ = start.z - cameraPos.z;
-         double endX = end.x - cameraPos.x;
-         double endY = end.y - cameraPos.y;
-         double endZ = end.z - cameraPos.z;
-         double dx = endX - startX;
-         double dy = endY - startY;
-         double dz = endZ - startZ;
-         double directDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-         if (directDist < 0.1) {
-            continue;
-         }
-
-         RouteCache cache = this.cacheFor(link);
-         cache.age++;
-         double m1x = start.x - cache.sx;
-         double m1y = start.y - cache.sy;
-         double m1z = start.z - cache.sz;
-         double m2x = end.x - cache.ex;
-         double m2y = end.y - cache.ey;
-         double m2z = end.z - cache.ez;
-         boolean moved = m1x * m1x + m1y * m1y + m1z * m1z > ROUTE_MOVE_EPS_SQ
-            || m2x * m2x + m2y * m2y + m2z * m2z > ROUTE_MOVE_EPS_SQ;
-         if (moved || cache.age >= ROUTE_REFRESH_FRAMES) {
-            cache.corners = this.routeCorners(mc, start, end, cache);
-            cache.sx = start.x;
-            cache.sy = start.y;
-            cache.sz = start.z;
-            cache.ex = end.x;
-            cache.ey = end.y;
-            cache.ez = end.z;
-            cache.age = 0;
-         }
-
-         int corners = cache.corners;
-         boolean routed = corners > 0;
-         double dist = directDist;
-         if (routed) {
-            this.routeX[0] = startX;
-            this.routeY[0] = startY;
-            this.routeZ[0] = startZ;
-            for (int k = 0; k < corners; k++) {
-               this.routeX[k + 1] = cache.x[k] - cameraPos.x;
-               this.routeY[k + 1] = cache.y[k] - cameraPos.y;
-               this.routeZ[k + 1] = cache.z[k] - cameraPos.z;
-            }
-            this.routeX[corners + 1] = endX;
-            this.routeY[corners + 1] = endY;
-            this.routeZ[corners + 1] = endZ;
-            int segments = corners + 1;
-            double total = 0.0;
-            this.routeFrac[0] = 0.0;
-            for (int k = 0; k < segments; k++) {
-               double lx = this.routeX[k + 1] - this.routeX[k];
-               double ly = this.routeY[k + 1] - this.routeY[k];
-               double lz = this.routeZ[k + 1] - this.routeZ[k];
-               if (lx * lx + ly * ly + lz * lz < 1.0E-6) {
-                  routed = false;
-                  break;
-               }
-               total += Math.sqrt(lx * lx + ly * ly + lz * lz);
-               this.routeFrac[k + 1] = total;
-            }
-            if (!routed) {
-               corners = 0;
-            } else {
-               dist = total;
-               for (int k = 1; k <= segments; k++) {
-                  this.routeFrac[k] /= total;
-               }
-               this.routeFrac[segments] = 1.0;
-            }
-         }
-
-         double slack = Math.max(0.0, link.length() - dist);
-         double sag = routed ? 0.0 : Math.min(1.1, slack * 0.32);
-         double midX = (startX + endX) * 0.5;
-         double midY = (startY + endY) * 0.5 - sag;
-         double midZ = (startZ + endZ) * 0.5;
-         if (!routed && midX * midX + midY * midY + midZ * midZ > 16384.0) {
-            continue;
-         }
-         double swayAmp = routed ? 0.0 : Math.min(0.4, slack * 0.22);
-         if (swayAmp > 0.001) {
-            double phase = ((link.player1().hashCode() ^ link.player2().hashCode()) & 255) * 0.37;
-            double sway = Math.sin(swayTime + phase) * swayAmp;
-            double horizontal = Math.sqrt(dx * dx + dz * dz);
-            if (horizontal > 1.0E-4) {
-               midX += -dz / horizontal * sway;
-               midZ += dx / horizontal * sway;
-            }
-            midY += Math.sin(swayTime * 1.3 + phase * 1.7) * Math.min(0.12, slack * 0.06);
-         }
-
-         int steps = Math.max(6, Math.min(24, (int)Math.ceil(dist * 1.5)));
-         int points = steps + 1;
-         int need = points * 6;
-         if (this.scratch.length < need) {
-            this.scratch = new float[need];
-         }
-         float[] p = this.scratch;
-         int rightBase = points * 3;
-         int segments = corners + 1;
-
-         for (int i = 0; i < points; i++) {
-            double t = (double)i / steps;
-            double cx;
-            double cy;
-            double cz;
-            double tx;
-            double tz;
-            if (routed) {
-               int segment = 0;
-               while (segment < segments - 1 && t > this.routeFrac[segment + 1]) {
-                  segment++;
-               }
-               double from = this.routeFrac[segment];
-               double span = this.routeFrac[segment + 1] - from;
-               double u = span > 1.0E-9 ? (t - from) / span : 0.0;
-               if (u < 0.0) {
-                  u = 0.0;
-               } else if (u > 1.0) {
-                  u = 1.0;
-               }
-               cx = this.routeX[segment] + (this.routeX[segment + 1] - this.routeX[segment]) * u;
-               cy = this.routeY[segment] + (this.routeY[segment + 1] - this.routeY[segment]) * u;
-               cz = this.routeZ[segment] + (this.routeZ[segment + 1] - this.routeZ[segment]) * u;
-               tx = this.routeX[segment + 1] - this.routeX[segment];
-               tz = this.routeZ[segment + 1] - this.routeZ[segment];
-            } else {
-               double u = 1.0 - t;
-               cx = u * u * startX + 2.0 * u * t * midX + t * t * endX;
-               cy = u * u * startY + 2.0 * u * t * midY + t * t * endY;
-               cz = u * u * startZ + 2.0 * u * t * midZ + t * t * endZ;
-               tx = 2.0 * u * (midX - startX) + 2.0 * t * (endX - midX);
-               tz = 2.0 * u * (midZ - startZ) + 2.0 * t * (endZ - midZ);
-            }
-            double len = Math.sqrt(tx * tx + tz * tz);
-            double px;
-            double pz;
-            if (len < 1.0E-4) {
-               px = 0.05;
-               pz = 0.0;
-            } else {
-               px = -tz / len * 0.05;
-               pz = tx / len * 0.05;
-            }
-            int li = i * 3;
-            int ri = rightBase + i * 3;
-            p[li] = (float)(cx - px);
-            p[li + 1] = (float)(cy + 0.04);
-            p[li + 2] = (float)(cz - pz);
-            p[ri] = (float)(cx + px);
-            p[ri + 1] = (float)(cy - 0.04);
-            p[ri + 2] = (float)(cz + pz);
-         }
-
-         int light = light(first);
-         for (int i = 0; i < points; i++) {
-            float shade = i % 2 == 0 ? 1.0F : 0.8F;
-            int li = i * 3;
-            consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
-         }
-         for (int i = steps; i >= 0; i--) {
-            float shade = i % 2 == 1 ? 1.0F : 0.8F;
-            int ri = rightBase + i * 3;
-            consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
-         }
-         for (int i = steps; i >= 0; i--) {
-            float shade = i % 2 == 1 ? 1.0F : 0.8F;
-            int li = i * 3;
-            consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
-         }
-         for (int i = 0; i < points; i++) {
-            float shade = i % 2 == 0 ? 1.0F : 0.8F;
-            int ri = rightBase + i * 3;
-            consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
+         try {
+            this.renderLink(mc, link, partialTick, cameraPos, consumer, pose, swayTime);
+         } catch (Throwable ignored) {
          }
       }
 
       if (this.routeCaches.size() > ClientChainManager.links.size()) {
          this.routeCaches.removeIf(cache -> !hasLink(cache.first, cache.second));
+      }
+   }
+
+   private void renderLink(Minecraft mc, ChainPayload link, float partialTick, Vec3 cameraPos, VertexConsumer consumer, Matrix4f pose, double swayTime) {
+      Player first = mc.level.getPlayerByUUID(link.player1());
+      Player second = mc.level.getPlayerByUUID(link.player2());
+      if (first == null || second == null) {
+         return;
+      }
+      Vec3 start = waist(first, partialTick);
+      Vec3 end = waist(second, partialTick);
+      double startX = start.x - cameraPos.x;
+      double startY = start.y - cameraPos.y;
+      double startZ = start.z - cameraPos.z;
+      double endX = end.x - cameraPos.x;
+      double endY = end.y - cameraPos.y;
+      double endZ = end.z - cameraPos.z;
+      double dx = endX - startX;
+      double dy = endY - startY;
+      double dz = endZ - startZ;
+      double directDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (directDist < 0.1) {
+         return;
+      }
+
+      RouteCache cache = this.cacheFor(link);
+      cache.age++;
+      double m1x = start.x - cache.sx;
+      double m1y = start.y - cache.sy;
+      double m1z = start.z - cache.sz;
+      double m2x = end.x - cache.ex;
+      double m2y = end.y - cache.ey;
+      double m2z = end.z - cache.ez;
+      boolean moved = m1x * m1x + m1y * m1y + m1z * m1z > ROUTE_MOVE_EPS_SQ
+         || m2x * m2x + m2y * m2y + m2z * m2z > ROUTE_MOVE_EPS_SQ;
+      if (moved || cache.age >= ROUTE_REFRESH_FRAMES) {
+         cache.corners = this.routeCorners(mc, start, end, cache);
+         cache.sx = start.x;
+         cache.sy = start.y;
+         cache.sz = start.z;
+         cache.ex = end.x;
+         cache.ey = end.y;
+         cache.ez = end.z;
+         cache.age = 0;
+      }
+
+      int corners = cache.corners;
+      boolean routed = corners > 0;
+      double dist = directDist;
+      if (routed) {
+         this.routeX[0] = startX;
+         this.routeY[0] = startY;
+         this.routeZ[0] = startZ;
+         for (int k = 0; k < corners; k++) {
+            this.routeX[k + 1] = cache.x[k] - cameraPos.x;
+            this.routeY[k + 1] = cache.y[k] - cameraPos.y;
+            this.routeZ[k + 1] = cache.z[k] - cameraPos.z;
+         }
+         this.routeX[corners + 1] = endX;
+         this.routeY[corners + 1] = endY;
+         this.routeZ[corners + 1] = endZ;
+         int segments = corners + 1;
+         double total = 0.0;
+         this.routeFrac[0] = 0.0;
+         for (int k = 0; k < segments; k++) {
+            double lx = this.routeX[k + 1] - this.routeX[k];
+            double ly = this.routeY[k + 1] - this.routeY[k];
+            double lz = this.routeZ[k + 1] - this.routeZ[k];
+            if (lx * lx + ly * ly + lz * lz < 1.0E-6) {
+               routed = false;
+               break;
+            }
+            total += Math.sqrt(lx * lx + ly * ly + lz * lz);
+            this.routeFrac[k + 1] = total;
+         }
+         if (!routed) {
+            corners = 0;
+         } else {
+            dist = total;
+            for (int k = 1; k <= segments; k++) {
+               this.routeFrac[k] /= total;
+            }
+            this.routeFrac[segments] = 1.0;
+         }
+      }
+
+      double slack = Math.max(0.0, link.length() - dist);
+      double sag = routed ? 0.0 : Math.min(1.1, slack * 0.32);
+      double midX = (startX + endX) * 0.5;
+      double midY = (startY + endY) * 0.5 - sag;
+      double midZ = (startZ + endZ) * 0.5;
+      if (!routed && midX * midX + midY * midY + midZ * midZ > 16384.0) {
+         return;
+      }
+      double swayAmp = routed ? 0.0 : Math.min(0.4, slack * 0.22);
+      if (swayAmp > 0.001) {
+         double phase = ((link.player1().hashCode() ^ link.player2().hashCode()) & 255) * 0.37;
+         double sway = Math.sin(swayTime + phase) * swayAmp;
+         double horizontal = Math.sqrt(dx * dx + dz * dz);
+         if (horizontal > 1.0E-4) {
+            midX += -dz / horizontal * sway;
+            midZ += dx / horizontal * sway;
+         }
+         midY += Math.sin(swayTime * 1.3 + phase * 1.7) * Math.min(0.12, slack * 0.06);
+      }
+
+      int steps = Math.max(8, Math.min(24, (int)Math.ceil(dist * 1.5)));
+      int points = steps + 1;
+      int need = points * 6;
+      if (this.scratch.length < need) {
+         this.scratch = new float[need];
+      }
+      float[] p = this.scratch;
+      int rightBase = points * 3;
+      int segments = corners + 1;
+      float halfWidth = 0.045F;
+      float halfHeight = 0.03F;
+
+      for (int i = 0; i < points; i++) {
+         double t = (double)i / steps;
+         double cx;
+         double cy;
+         double cz;
+         double tx;
+         double tz;
+         if (routed) {
+            int segment = 0;
+            while (segment < segments - 1 && t > this.routeFrac[segment + 1]) {
+               segment++;
+            }
+            double from = this.routeFrac[segment];
+            double span = this.routeFrac[segment + 1] - from;
+            double u = span > 1.0E-9 ? (t - from) / span : 0.0;
+            if (u < 0.0) {
+               u = 0.0;
+            } else if (u > 1.0) {
+               u = 1.0;
+            }
+            cx = this.routeX[segment] + (this.routeX[segment + 1] - this.routeX[segment]) * u;
+            cy = this.routeY[segment] + (this.routeY[segment + 1] - this.routeY[segment]) * u;
+            cz = this.routeZ[segment] + (this.routeZ[segment + 1] - this.routeZ[segment]) * u;
+            tx = this.routeX[segment + 1] - this.routeX[segment];
+            tz = this.routeZ[segment + 1] - this.routeZ[segment];
+         } else {
+            double u = 1.0 - t;
+            cx = u * u * startX + 2.0 * u * t * midX + t * t * endX;
+            cy = u * u * startY + 2.0 * u * t * midY + t * t * endY;
+            cz = u * u * startZ + 2.0 * u * t * midZ + t * t * endZ;
+            tx = 2.0 * u * (midX - startX) + 2.0 * t * (endX - midX);
+            tz = 2.0 * u * (midZ - startZ) + 2.0 * t * (endZ - midZ);
+         }
+         double len = Math.sqrt(tx * tx + tz * tz);
+         double px;
+         double pz;
+         if (len < 1.0E-4) {
+            px = halfWidth;
+            pz = 0.0;
+         } else {
+            px = -tz / len * halfWidth;
+            pz = tx / len * halfWidth;
+         }
+         int li = i * 3;
+         int ri = rightBase + i * 3;
+         p[li] = (float)(cx - px);
+         p[li + 1] = (float)(cy + halfHeight);
+         p[li + 2] = (float)(cz - pz);
+         p[ri] = (float)(cx + px);
+         p[ri + 1] = (float)(cy - halfHeight);
+         p[ri + 2] = (float)(cz + pz);
+      }
+
+      int light = light(first);
+      for (int i = 0; i < points; i++) {
+         float shade = i % 2 == 0 ? 1.0F : 0.82F;
+         int li = i * 3;
+         int ri = rightBase + i * 3;
+         consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.72F * shade, 0.54F * shade, 0.36F * shade, 1.0F).setLight(light);
+         consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.72F * shade, 0.54F * shade, 0.36F * shade, 1.0F).setLight(light);
+      }
+      for (int i = steps; i >= 0; i--) {
+         float shade = i % 2 == 0 ? 1.0F : 0.82F;
+         int li = i * 3;
+         int ri = rightBase + i * 3;
+         consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.58F * shade, 0.43F * shade, 0.28F * shade, 1.0F).setLight(light);
+         consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.58F * shade, 0.43F * shade, 0.28F * shade, 1.0F).setLight(light);
       }
    }
 
@@ -295,6 +298,9 @@ public class LeadRenderPipeline {
    }
 
    private int routeCorners(Minecraft mc, Vec3 start, Vec3 end, RouteCache cache) {
+      if (mc.level == null || mc.player == null) {
+         return 0;
+      }
       BlockHitResult hit = mc.level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
       if (hit.getType() != HitResult.Type.BLOCK) {
          return 0;
