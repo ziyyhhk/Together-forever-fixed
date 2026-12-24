@@ -1,6 +1,9 @@
 package togetherforever;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
@@ -21,17 +24,35 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 
 public class LeadRenderPipeline {
+   private static final int ROUTE_REFRESH_FRAMES = 4;
+   private static final double ROUTE_MOVE_EPS_SQ = 0.04;
+
+   private static final class RouteCache {
+      UUID first;
+      UUID second;
+      double sx;
+      double sy;
+      double sz;
+      double ex;
+      double ey;
+      double ez;
+      int corners;
+      final double[] x = new double[2];
+      final double[] y = new double[2];
+      final double[] z = new double[2];
+      int age = Integer.MAX_VALUE;
+   }
+
    private float[] scratch = new float[6 * 25];
    private final double[] routeX = new double[4];
    private final double[] routeY = new double[4];
    private final double[] routeZ = new double[4];
    private final double[] routeFrac = new double[4];
-   private final double[] cornerX = new double[2];
-   private final double[] cornerY = new double[2];
-   private final double[] cornerZ = new double[2];
    private final double[] boxX = new double[8];
    private final double[] boxY = new double[8];
    private final double[] boxZ = new double[8];
+   private final List<RouteCache> routeCaches = new ArrayList<>();
+   private long frameCounter;
 
    public void register() {
       LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> this.render(context));
@@ -42,6 +63,7 @@ public class LeadRenderPipeline {
       if (mc.level == null || mc.player == null || ClientChainManager.links.isEmpty()) {
          return;
       }
+      this.frameCounter++;
       float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
       Vec3 cameraPos = mc.gameRenderer.getMainCamera().position();
       MultiBufferSource bufferSource = context.bufferSource();
@@ -71,7 +93,28 @@ public class LeadRenderPipeline {
             continue;
          }
 
-         int corners = this.routeCorners(mc, start, end);
+         RouteCache cache = this.cacheFor(link);
+         cache.age++;
+         double m1x = start.x - cache.sx;
+         double m1y = start.y - cache.sy;
+         double m1z = start.z - cache.sz;
+         double m2x = end.x - cache.ex;
+         double m2y = end.y - cache.ey;
+         double m2z = end.z - cache.ez;
+         boolean moved = m1x * m1x + m1y * m1y + m1z * m1z > ROUTE_MOVE_EPS_SQ
+            || m2x * m2x + m2y * m2y + m2z * m2z > ROUTE_MOVE_EPS_SQ;
+         if (moved || cache.age >= ROUTE_REFRESH_FRAMES) {
+            cache.corners = this.routeCorners(mc, start, end, cache);
+            cache.sx = start.x;
+            cache.sy = start.y;
+            cache.sz = start.z;
+            cache.ex = end.x;
+            cache.ey = end.y;
+            cache.ez = end.z;
+            cache.age = 0;
+         }
+
+         int corners = cache.corners;
          boolean routed = corners > 0;
          double dist = directDist;
          if (routed) {
@@ -79,9 +122,9 @@ public class LeadRenderPipeline {
             this.routeY[0] = startY;
             this.routeZ[0] = startZ;
             for (int k = 0; k < corners; k++) {
-               this.routeX[k + 1] = this.cornerX[k] - cameraPos.x;
-               this.routeY[k + 1] = this.cornerY[k] - cameraPos.y;
-               this.routeZ[k + 1] = this.cornerZ[k] - cameraPos.z;
+               this.routeX[k + 1] = cache.x[k] - cameraPos.x;
+               this.routeY[k + 1] = cache.y[k] - cameraPos.y;
+               this.routeZ[k + 1] = cache.z[k] - cameraPos.z;
             }
             this.routeX[corners + 1] = endX;
             this.routeY[corners + 1] = endY;
@@ -216,9 +259,42 @@ public class LeadRenderPipeline {
             consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
          }
       }
+
+      if (this.routeCaches.size() > ClientChainManager.links.size()) {
+         this.routeCaches.removeIf(cache -> !hasLink(cache.first, cache.second));
+      }
    }
 
-   private int routeCorners(Minecraft mc, Vec3 start, Vec3 end) {
+   private RouteCache cacheFor(ChainPayload link) {
+      for (int i = 0; i < this.routeCaches.size(); i++) {
+         RouteCache cache = this.routeCaches.get(i);
+         if (samePair(cache, link)) {
+            return cache;
+         }
+      }
+      RouteCache created = new RouteCache();
+      created.first = link.player1();
+      created.second = link.player2();
+      this.routeCaches.add(created);
+      return created;
+   }
+
+   private static boolean samePair(RouteCache cache, ChainPayload link) {
+      return cache.first.equals(link.player1()) && cache.second.equals(link.player2())
+         || cache.first.equals(link.player2()) && cache.second.equals(link.player1());
+   }
+
+   private static boolean hasLink(UUID first, UUID second) {
+      for (ChainPayload link : ClientChainManager.links) {
+         if (first.equals(link.player1()) && second.equals(link.player2())
+            || first.equals(link.player2()) && second.equals(link.player1())) {
+            return true;
+         }
+      }
+      return false;
+   }
+
+   private int routeCorners(Minecraft mc, Vec3 start, Vec3 end, RouteCache cache) {
       BlockHitResult hit = mc.level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
       if (hit.getType() != HitResult.Type.BLOCK) {
          return 0;
@@ -282,13 +358,13 @@ public class LeadRenderPipeline {
       if (bestFirst < 0) {
          return 0;
       }
-      this.cornerX[0] = this.boxX[bestFirst];
-      this.cornerY[0] = this.boxY[bestFirst];
-      this.cornerZ[0] = this.boxZ[bestFirst];
+      cache.x[0] = this.boxX[bestFirst];
+      cache.y[0] = this.boxY[bestFirst];
+      cache.z[0] = this.boxZ[bestFirst];
       if (bestSecond != bestFirst) {
-         this.cornerX[1] = this.boxX[bestSecond];
-         this.cornerY[1] = this.boxY[bestSecond];
-         this.cornerZ[1] = this.boxZ[bestSecond];
+         cache.x[1] = this.boxX[bestSecond];
+         cache.y[1] = this.boxY[bestSecond];
+         cache.z[1] = this.boxZ[bestSecond];
          return 2;
       }
       return 1;

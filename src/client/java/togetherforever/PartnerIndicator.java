@@ -39,6 +39,8 @@ public final class PartnerIndicator implements HudElement {
       float centerY = height * 0.5F;
       float radiusX = Math.max(60.0F, width * 0.36F);
       float radiusY = Math.max(50.0F, height * 0.34F);
+      this.viewRotation = camera.getViewRotationMatrix(this.viewRotation);
+      this.projection = camera.getViewRotationProjectionMatrix(this.projection);
 
       for (ChainPayload link : ClientChainManager.links) {
          UUID partnerId;
@@ -59,7 +61,6 @@ public final class PartnerIndicator implements HudElement {
          double dz = target.z - cameraPos.z;
          double distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
 
-         this.viewRotation = camera.getViewRotationMatrix(this.viewRotation);
          this.view.set((float)dx, (float)dy, (float)dz);
          this.viewRotation.transformPosition(this.view);
          float depth = -this.view.z;
@@ -68,7 +69,6 @@ public final class PartnerIndicator implements HudElement {
          float screenX = 0.0F;
          float screenY = 0.0F;
          if (depth > 0.05F) {
-            this.projection = camera.getViewRotationProjectionMatrix(this.projection);
             this.clip.set((float)dx, (float)dy, (float)dz, 1.0F);
             this.projection.transform(this.clip);
             if (this.clip.w > 0.001F) {

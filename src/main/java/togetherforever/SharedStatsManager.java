@@ -25,7 +25,27 @@ public final class SharedStatsManager {
    private SharedStatsManager() {
    }
 
-   private record PlayerState(float health, int foodLevel, float saturation) {
+   private static final class PlayerState {
+      float health;
+      int foodLevel;
+      float saturation;
+
+      PlayerState(float health, int foodLevel, float saturation) {
+         this.health = health;
+         this.foodLevel = foodLevel;
+         this.saturation = saturation;
+      }
+   }
+
+   private static void storeState(UUID playerId, float health, int foodLevel, float saturation) {
+      PlayerState state = lastStates.get(playerId);
+      if (state == null) {
+         lastStates.put(playerId, new PlayerState(health, foodLevel, saturation));
+      } else {
+         state.health = health;
+         state.foodLevel = foodLevel;
+         state.saturation = saturation;
+      }
    }
 
    public static boolean eligible(ServerPlayer player) {
@@ -56,7 +76,7 @@ public final class SharedStatsManager {
       }
       if (players.size() == 1) {
          ServerPlayer only = players.get(0);
-         lastStates.put(only.getUUID(), current(only));
+         storeState(only.getUUID(), only.getHealth(), only.getFoodData().getFoodLevel(), only.getFoodData().getSaturationLevel());
          lastExperience.put(only.getUUID(), only.totalExperience);
          return;
       }
@@ -75,7 +95,7 @@ public final class SharedStatsManager {
       for (ServerPlayer player : players) {
          applyState(player, minHealth, minFood, minSaturation, false);
          applyExperienceDelta(player, maxExperience - player.totalExperience);
-         lastStates.put(player.getUUID(), new PlayerState(player.getHealth(), player.getFoodData().getFoodLevel(), player.getFoodData().getSaturationLevel()));
+         storeState(player.getUUID(), player.getHealth(), player.getFoodData().getFoodLevel(), player.getFoodData().getSaturationLevel());
          lastExperience.put(player.getUUID(), player.totalExperience);
       }
       shareEffects(players);
@@ -98,7 +118,7 @@ public final class SharedStatsManager {
       }
       if (players.size() == 1) {
          ServerPlayer only = players.get(0);
-         lastStates.put(only.getUUID(), current(only));
+         storeState(only.getUUID(), only.getHealth(), only.getFoodData().getFoodLevel(), only.getFoodData().getSaturationLevel());
          lastExperience.put(only.getUUID(), only.totalExperience);
          return;
       }
@@ -157,7 +177,7 @@ public final class SharedStatsManager {
             player.connection.send(new ClientboundHurtAnimationPacket(player));
             player.level().playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.PLAYER_HURT, SoundSource.PLAYERS, 0.7F, 1.0F);
          }
-         lastStates.put(player.getUUID(), new PlayerState(newHealth, newFood, newSaturation));
+         storeState(player.getUUID(), newHealth, newFood, newSaturation);
          if (newHealth <= 0.0F && deadPlayer == null) {
             deadPlayer = player;
          }
@@ -257,10 +277,6 @@ public final class SharedStatsManager {
          }
       }
       return players;
-   }
-
-   private static SharedStatsManager.PlayerState current(ServerPlayer player) {
-      return new PlayerState(player.getHealth(), player.getFoodData().getFoodLevel(), player.getFoodData().getSaturationLevel());
    }
 
    private static float clamp(float value, float min, float max) {
