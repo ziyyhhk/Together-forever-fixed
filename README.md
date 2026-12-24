@@ -62,10 +62,11 @@ rewrite keeps the same gameplay with a lean design:
   with primitive math; a gentle pull is applied when stretched, and a
   teleport correction only happens if someone gets *way* too far away.
 - **Shared inventory without copying** — linked players literally share
-  the same inventory/equipment backing lists. A signature check every
-  5 ticks (no `ItemStack` copies) detects changes and only then syncs
-  the group and saves a snapshot.
-- **Shared health/hunger** — synced every 4 ticks using per-group deltas,
+  the same inventory/equipment backing lists, so vanilla's own per-tick
+  menu sync sends only the changed slots to everyone (no full-inventory
+  broadcasts). A cheap signature check every 10 ticks (no `ItemStack`
+  copies) saves a persistent snapshot.
+- **Shared health/hunger** — synced every 2 ticks using per-group deltas,
   so one friend's damage, healing or eating applies to everyone.
 - **Cached groups** — connected groups are rebuilt only when a link is
   added/removed, never per tick.

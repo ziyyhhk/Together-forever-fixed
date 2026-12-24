@@ -27,7 +27,7 @@ public final class SharedStatsManager {
    }
 
    public static void tick(MinecraftServer server, int tickCounter) {
-      if (tickCounter % 4 != 0) {
+      if (tickCounter % 2 != 0) {
          return;
       }
       if (ChainManager.groups().isEmpty()) {

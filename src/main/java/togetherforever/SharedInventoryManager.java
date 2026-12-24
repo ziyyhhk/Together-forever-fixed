@@ -228,7 +228,7 @@ public final class SharedInventoryManager {
    }
 
    public static void tick(MinecraftServer server, int tickCounter) {
-      if (tickCounter % 5 != 0 || activeBackings.isEmpty()) {
+      if (tickCounter % 10 != 0 || activeBackings.isEmpty()) {
          return;
       }
       ServerLevel level = server.overworld();
@@ -236,7 +236,6 @@ public final class SharedInventoryManager {
       for (Map.Entry<UUID, SharedInventoryBacking> entry : activeBackings.entrySet()) {
          if (entry.getValue().observeChanges()) {
             state.putGroupInventory(entry.getKey(), entry.getValue().snapshot());
-            broadcastGroup(server, entry.getKey());
          }
       }
    }
@@ -449,14 +448,6 @@ public final class SharedInventoryManager {
       }
       result.sort(Comparator.comparing(SharedInventoryManager::groupId));
       return result;
-   }
-
-   private static void broadcastGroup(MinecraftServer server, UUID gid) {
-      for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-         if (gid.equals(playerToGroup.get(player.getUUID()))) {
-            broadcastInventory(player);
-         }
-      }
    }
 
    private static void broadcastInventory(ServerPlayer player) {

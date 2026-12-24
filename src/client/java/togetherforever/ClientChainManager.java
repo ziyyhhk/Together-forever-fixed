@@ -69,26 +69,44 @@ public final class ClientChainManager {
          if (partner == null || partner.getVehicle() != null) {
             continue;
          }
-         Vec3 myPos = waist(me);
-         Vec3 partnerPos = waist(partner);
-         double dist = myPos.distanceTo(partnerPos);
-         if (dist <= link.length()) {
+         double mx = me.getX();
+         double my = me.getY() + waistOffset(me);
+         double mz = me.getZ();
+         double px = partner.getX();
+         double py = partner.getY() + waistOffset(partner);
+         double pz = partner.getZ();
+         double dx = px - mx;
+         double dy = py - my;
+         double dz = pz - mz;
+         double distSq = dx * dx + dy * dy + dz * dz;
+         double len = link.length();
+         if (distSq <= len * len) {
             continue;
          }
-         Vec3 toPartner = partnerPos.subtract(myPos).normalize();
-         double excess = dist - link.length();
+         double dist = Math.sqrt(distSq);
+         double dirX = dx / dist;
+         double dirY = dy / dist;
+         double dirZ = dz / dist;
+         Vec3 toPartner = new Vec3(dirX, dirY, dirZ);
          Vec3 velocity = me.getDeltaMovement();
          double radial = velocity.dot(toPartner);
          if (radial < 0.0) {
-            velocity = velocity.subtract(toPartner.scale(radial));
+            me.setDeltaMovement(velocity.subtract(toPartner.scale(radial)));
          }
-         double pull = Math.min(0.35, excess * 0.10);
-         me.setDeltaMovement(velocity.add(toPartner.scale(pull)));
-         me.move(MoverType.PLAYER, toPartner.scale(Math.min(excess * 0.5, 0.6)));
+         double correction = Math.min((dist - len) * 0.5, 0.35);
+         if (me.onGround()) {
+            double hl = Math.sqrt(dirX * dirX + dirZ * dirZ);
+            if (hl < 1.0E-4) {
+               continue;
+            }
+            me.move(MoverType.PLAYER, new Vec3(dirX / hl * correction, 0.0, dirZ / hl * correction));
+         } else {
+            me.move(MoverType.PLAYER, toPartner.scale(correction));
+         }
       }
    }
 
-   private static Vec3 waist(Entity entity) {
-      return entity.position().add(0.0, Math.min(0.9, entity.getBbHeight() * 0.5), 0.0);
+   private static double waistOffset(Entity entity) {
+      return Math.min(0.9, entity.getBbHeight() * 0.5);
    }
 }

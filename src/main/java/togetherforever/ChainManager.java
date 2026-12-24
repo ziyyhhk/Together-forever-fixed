@@ -262,20 +262,36 @@ public final class ChainManager {
          double dirX = dx / dist;
          double dirY = dy / dist;
          double dirZ = dz / dist;
-         double excess = dist - chain.length;
-         applyPull(first, dirX, dirY, dirZ, excess);
-         applyPull(second, -dirX, -dirY, -dirZ, excess);
-         if (dist > chain.length + 6.0) {
-            double midX = (ax + bx) * 0.5;
-            double midY = (ay + by) * 0.5;
-            double midZ = (az + bz) * 0.5;
-            double half = chain.length * 0.5;
-            first.teleportTo(first.level(), midX - dirX * half, midY - dirY * half - waistOffset(first), midZ - dirZ * half, Set.of(), first.getYRot(), first.getXRot(), true);
-            second.teleportTo(second.level(), midX + dirX * half, midY + dirY * half - waistOffset(second), midZ + dirZ * half, Set.of(), second.getYRot(), second.getXRot(), true);
-            first.setDeltaMovement(Vec3.ZERO);
-            second.setDeltaMovement(Vec3.ZERO);
-            first.fallDistance = 0.0;
-            second.fallDistance = 0.0;
+         cancelOutwardVelocity(first, dirX, dirY, dirZ);
+         cancelOutwardVelocity(second, -dirX, -dirY, -dirZ);
+         if (dist > chain.length + 10.0) {
+            ServerPlayer mover;
+            double anx;
+            double any;
+            double anz;
+            double s;
+            if (first.onGround() && !second.onGround()) {
+               mover = second;
+               anx = ax;
+               any = ay;
+               anz = az;
+               s = 1.0;
+            } else if (second.onGround() && !first.onGround()) {
+               mover = first;
+               anx = bx;
+               any = by;
+               anz = bz;
+               s = -1.0;
+            } else {
+               mover = second;
+               anx = ax;
+               any = ay;
+               anz = az;
+               s = 1.0;
+            }
+            mover.teleportTo(mover.level(), anx + dirX * s * chain.length, any + dirY * s * chain.length - waistOffset(mover), anz + dirZ * s * chain.length, Set.of(), mover.getYRot(), mover.getXRot(), true);
+            mover.setDeltaMovement(Vec3.ZERO);
+            mover.fallDistance = 0.0;
          }
       }
    }
@@ -289,16 +305,14 @@ public final class ChainManager {
          && !player.isVehicle();
    }
 
-   private static void applyPull(ServerPlayer player, double dirX, double dirY, double dirZ, double excess) {
+   private static void cancelOutwardVelocity(ServerPlayer player, double dirX, double dirY, double dirZ) {
       Vec3 toward = new Vec3(dirX, dirY, dirZ);
       Vec3 velocity = player.getDeltaMovement();
       double radial = velocity.dot(toward);
       if (radial < 0.0) {
-         velocity = velocity.subtract(toward.scale(radial));
+         player.setDeltaMovement(velocity.subtract(toward.scale(radial)));
+         player.hurtMarked = true;
       }
-      double pull = Math.min(0.30, 0.02 + excess * 0.06);
-      player.setDeltaMovement(velocity.add(toward.scale(pull)));
-      player.hurtMarked = true;
    }
 
    private static double waistOffset(Entity entity) {

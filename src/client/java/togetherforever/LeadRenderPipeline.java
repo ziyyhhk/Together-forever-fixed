@@ -94,32 +94,42 @@ public class LeadRenderPipeline {
             double px;
             double pz;
             if (len < 1.0E-4) {
-               px = 0.025;
+               px = 0.05;
                pz = 0.0;
             } else {
-               px = -tz / len * 0.025;
-               pz = tx / len * 0.025;
+               px = -tz / len * 0.05;
+               pz = tx / len * 0.05;
             }
             int li = i * 3;
             int ri = rightBase + i * 3;
             p[li] = (float)(cx - px);
-            p[li + 1] = (float)(cy + 0.02);
+            p[li + 1] = (float)(cy + 0.04);
             p[li + 2] = (float)(cz - pz);
             p[ri] = (float)(cx + px);
-            p[ri + 1] = (float)(cy - 0.02);
+            p[ri + 1] = (float)(cy - 0.04);
             p[ri + 2] = (float)(cz + pz);
          }
 
          int light = light(first);
          for (int i = 0; i < points; i++) {
-            float shade = i % 2 == 0 ? 1.0F : 0.7F;
+            float shade = i % 2 == 0 ? 1.0F : 0.8F;
             int li = i * 3;
-            consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.5F * shade, 0.4F * shade, 0.3F * shade, 1.0F).setLight(light);
+            consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
          }
          for (int i = steps; i >= 0; i--) {
-            float shade = i % 2 == 1 ? 1.0F : 0.7F;
+            float shade = i % 2 == 1 ? 1.0F : 0.8F;
             int ri = rightBase + i * 3;
-            consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.5F * shade, 0.4F * shade, 0.3F * shade, 1.0F).setLight(light);
+            consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
+         }
+         for (int i = steps; i >= 0; i--) {
+            float shade = i % 2 == 1 ? 1.0F : 0.8F;
+            int li = i * 3;
+            consumer.addVertex(pose, p[li], p[li + 1], p[li + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
+         }
+         for (int i = 0; i < points; i++) {
+            float shade = i % 2 == 0 ? 1.0F : 0.8F;
+            int ri = rightBase + i * 3;
+            consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
          }
       }
    }
