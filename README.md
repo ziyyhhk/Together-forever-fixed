@@ -13,7 +13,7 @@ hunger and lives. Works with 2 or more players.
 | Action | How |
 | --- | --- |
 | Link to a friend | Hold a **lead** and right-click them (uses 1 lead) |
-| Unlink | Right-click a linked friend with **shears** (cuts the lead, you get the lead back) |
+| Unlink | Right-click a linked friend with **shears** (cuts the lead, you get the lead back) — or with a **lava bucket**, like the original mod (works on links carried over from the old version) |
 | Stay together | You can't move more than **7 blocks** away from anyone you're linked to — a vanilla-style lead line is drawn between you |
 
 Linked players form a chain, so you can link a whole group friend-to-friend

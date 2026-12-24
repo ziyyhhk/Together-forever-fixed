@@ -50,7 +50,8 @@ public class TogetherForever implements ModInitializer {
          ItemStack stack = player.getItemInHand(hand);
          boolean isLead = stack.is(Items.LEAD);
          boolean isShears = stack.is(Items.SHEARS);
-         if (!isLead && !isShears) {
+         boolean isLavaBucket = stack.is(Items.LAVA_BUCKET);
+         if (!isLead && !isShears && !isLavaBucket) {
             return InteractionResult.PASS;
          }
          if (world.isClientSide()) {
@@ -101,13 +102,17 @@ public class TogetherForever implements ModInitializer {
          }
          ChainManager.removeChain(actor.level(), existing, null);
          if (!actor.isCreative()) {
-            stack.hurtAndBreak(1, actor, hand);
-            ItemStack lead = new ItemStack(Items.LEAD);
-            if (!actor.getInventory().add(lead)) {
-               actor.drop(lead, false);
+            if (isShears) {
+               stack.hurtAndBreak(1, actor, hand);
+               ItemStack lead = new ItemStack(Items.LEAD);
+               if (!actor.getInventory().add(lead)) {
+                  actor.drop(lead, false);
+               }
+            } else {
+               actor.setItemInHand(hand, new ItemStack(Items.BUCKET));
             }
          }
-         world.playSound(null, actor.getX(), actor.getY(), actor.getZ(), SoundEvents.SHEARS_SNIP, SoundSource.PLAYERS, 1.0F, 1.0F);
+         world.playSound(null, actor.getX(), actor.getY(), actor.getZ(), isShears ? SoundEvents.SHEARS_SNIP : SoundEvents.LAVA_EXTINGUISH, SoundSource.PLAYERS, 1.0F, 1.0F);
          world.playSound(null, actor.getX(), actor.getY(), actor.getZ(), SoundEvents.LEAD_UNTIED, SoundSource.PLAYERS, 1.0F, 1.0F);
          actor.sendSystemMessage(Component.literal("Lead cut. You are no longer chained to " + target.getName().getString() + "."));
          target.sendSystemMessage(Component.literal("Lead cut. You are no longer chained to " + actor.getName().getString() + "."));
