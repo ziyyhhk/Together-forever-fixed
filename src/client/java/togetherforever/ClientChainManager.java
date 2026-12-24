@@ -52,7 +52,7 @@ public final class ClientChainManager {
 
    private static void apply(Minecraft client) {
       LocalPlayer me = client.player;
-      if (me == null || me.getVehicle() != null) {
+      if (me == null || me.getVehicle() != null || me.isCrouching()) {
          return;
       }
       UUID myId = me.getUUID();

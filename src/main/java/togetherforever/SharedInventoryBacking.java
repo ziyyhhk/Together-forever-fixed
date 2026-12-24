@@ -15,9 +15,10 @@ final class SharedInventoryBacking {
 
    private final NonNullList<ItemStack> items;
    private final EnumMap<EquipmentSlot, ItemStack> equipment;
-   private ItemStack[] sigRefs;
-   private int[] sigCounts;
-   private int[] sigDamage;
+   private final ItemStack[] refs = new ItemStack[SIZE];
+   private final ItemStack[] sigRefs = new ItemStack[SIZE];
+   private final int[] sigCounts = new int[SIZE];
+   private final int[] sigDamage = new int[SIZE];
 
    private SharedInventoryBacking(NonNullList<ItemStack> items, EnumMap<EquipmentSlot, ItemStack> equipment) {
       this.items = items;
@@ -78,48 +79,45 @@ final class SharedInventoryBacking {
 
    boolean observeChanges() {
       ItemStack[] refs = this.snapshotRefs();
-      if (this.sigRefs != null) {
-         boolean same = true;
-         for (int i = 0; i < SIZE; i++) {
-            ItemStack stack = refs[i];
-            if (stack != this.sigRefs[i]
-               || stack.getCount() != this.sigCounts[i]
-               || (stack.isEmpty() ? 0 : stack.getDamageValue()) != this.sigDamage[i]) {
-               same = false;
-               break;
-            }
-         }
-         if (same) {
-            return false;
+      boolean same = true;
+      for (int i = 0; i < SIZE; i++) {
+         ItemStack stack = refs[i];
+         if (stack != this.sigRefs[i]
+            || stack.getCount() != this.sigCounts[i]
+            || (stack.isEmpty() ? 0 : stack.getDamageValue()) != this.sigDamage[i]) {
+            same = false;
+            break;
          }
       }
-      this.storeSignature(refs);
+      if (same) {
+         return false;
+      }
+      this.storeSignature();
       return true;
    }
 
    private void refreshSignature() {
-      this.storeSignature(this.snapshotRefs());
+      this.snapshotRefs();
+      this.storeSignature();
    }
 
-   private void storeSignature(ItemStack[] refs) {
-      this.sigRefs = refs;
-      this.sigCounts = new int[SIZE];
-      this.sigDamage = new int[SIZE];
+   private void storeSignature() {
+      System.arraycopy(this.refs, 0, this.sigRefs, 0, SIZE);
       for (int i = 0; i < SIZE; i++) {
-         this.sigCounts[i] = refs[i].getCount();
-         this.sigDamage[i] = refs[i].isEmpty() ? 0 : refs[i].getDamageValue();
+         ItemStack stack = this.refs[i];
+         this.sigCounts[i] = stack.getCount();
+         this.sigDamage[i] = stack.isEmpty() ? 0 : stack.getDamageValue();
       }
    }
 
    private ItemStack[] snapshotRefs() {
-      ItemStack[] refs = new ItemStack[SIZE];
       for (int i = 0; i < 36; i++) {
-         refs[i] = this.items.get(i);
+         this.refs[i] = this.items.get(i);
       }
       for (int i = 0; i < EQUIPMENT_SLOTS.length; i++) {
          EquipmentSlot slot = Inventory.EQUIPMENT_SLOT_MAPPING.get(EQUIPMENT_SLOTS[i]);
-         refs[36 + i] = this.equipment.getOrDefault(slot, ItemStack.EMPTY);
+         this.refs[36 + i] = this.equipment.getOrDefault(slot, ItemStack.EMPTY);
       }
-      return refs;
+      return this.refs;
    }
 }

@@ -25,6 +25,7 @@ public class TogetherForever implements ModInitializer {
       PayloadTypeRegistry.clientboundPlay().register(ChainBreakPayload.TYPE, ChainBreakPayload.CODEC);
       PayloadTypeRegistry.clientboundPlay().register(ChainResetPayload.TYPE, ChainResetPayload.CODEC);
       ChainManager.register();
+      AdminCommands.register();
 
       ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
          SharedInventoryManager.onJoin(handler.player);

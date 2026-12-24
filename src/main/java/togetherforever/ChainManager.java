@@ -109,6 +109,34 @@ public final class ChainManager {
       return linksByKey.get(ChainManager.LinkKey.of(player1, player2));
    }
 
+   public static List<PlayerChain> allChains() {
+      return List.copyOf(linksByKey.values());
+   }
+
+   public static List<PlayerChain> chainsOf(UUID playerId) {
+      List<PlayerChain> result = new ArrayList<>();
+      for (PlayerChain chain : linksByKey.values()) {
+         if (chain.involves(playerId)) {
+            result.add(chain);
+         }
+      }
+      return result;
+   }
+
+   public static boolean setChainLength(ServerLevel level, PlayerChain chain, double length) {
+      if (chain == null) {
+         return false;
+      }
+      double clamped = PlayerChain.clampLength(length);
+      if (Math.abs(chain.length - clamped) < 1.0E-6) {
+         return false;
+      }
+      chain.length = clamped;
+      saveState(level);
+      broadcastLink(level.getServer(), chain);
+      return true;
+   }
+
    public static List<Set<UUID>> groups() {
       return connectedGroups;
    }
@@ -264,36 +292,42 @@ public final class ChainManager {
          double dirZ = dz / dist;
          cancelOutwardVelocity(first, dirX, dirY, dirZ);
          cancelOutwardVelocity(second, -dirX, -dirY, -dirZ);
-         if (dist > chain.length + 10.0) {
-            ServerPlayer mover;
-            double anx;
-            double any;
-            double anz;
-            double s;
-            if (first.onGround() && !second.onGround()) {
-               mover = second;
-               anx = ax;
-               any = ay;
-               anz = az;
-               s = 1.0;
-            } else if (second.onGround() && !first.onGround()) {
-               mover = first;
-               anx = bx;
-               any = by;
-               anz = bz;
-               s = -1.0;
-            } else {
-               mover = second;
-               anx = ax;
-               any = ay;
-               anz = az;
-               s = 1.0;
-            }
-            mover.teleportTo(mover.level(), anx + dirX * s * chain.length, any + dirY * s * chain.length - waistOffset(mover), anz + dirZ * s * chain.length, Set.of(), mover.getYRot(), mover.getXRot(), true);
-            mover.setDeltaMovement(Vec3.ZERO);
-            mover.fallDistance = 0.0;
+
+         if (dist <= chain.length + 10.0) {
+            continue;
+         }
+         boolean firstBrace = first.isCrouching();
+         boolean secondBrace = second.isCrouching();
+         if (firstBrace && secondBrace) {
+            continue;
+         }
+         if (firstBrace) {
+            teleportToEdge(second, ax, ay, az, dirX, dirY, dirZ, chain.length);
+         } else if (secondBrace) {
+            teleportToEdge(first, bx, by, bz, -dirX, -dirY, -dirZ, chain.length);
+         } else if (first.onGround() && !second.onGround()) {
+            teleportToEdge(second, ax, ay, az, dirX, dirY, dirZ, chain.length);
+         } else if (second.onGround() && !first.onGround()) {
+            teleportToEdge(first, bx, by, bz, -dirX, -dirY, -dirZ, chain.length);
+         } else {
+            teleportToEdge(second, ax, ay, az, dirX, dirY, dirZ, chain.length);
          }
       }
+   }
+
+   private static void teleportToEdge(ServerPlayer mover, double anchorX, double anchorY, double anchorZ, double dirX, double dirY, double dirZ, double length) {
+      mover.teleportTo(
+         mover.level(),
+         anchorX + dirX * length,
+         anchorY + dirY * length - waistOffset(mover),
+         anchorZ + dirZ * length,
+         Set.of(),
+         mover.getYRot(),
+         mover.getXRot(),
+         true
+      );
+      mover.setDeltaMovement(Vec3.ZERO);
+      mover.fallDistance = 0.0;
    }
 
    private static boolean constrainable(ServerPlayer player) {

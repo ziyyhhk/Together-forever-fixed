@@ -6,15 +6,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.Holder;
 import net.minecraft.network.protocol.game.ClientboundHurtAnimationPacket;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectInstance;
 
 public final class SharedStatsManager {
    private static final Map<UUID, SharedStatsManager.PlayerState> lastStates = new HashMap<>();
+   private static final Map<UUID, Integer> lastExperience = new HashMap<>();
+   private static final Map<Holder<MobEffect>, MobEffectInstance> effectScratch = new HashMap<>();
 
    private SharedStatsManager() {
    }
@@ -32,6 +38,7 @@ public final class SharedStatsManager {
       }
       if (ChainManager.groups().isEmpty()) {
          lastStates.clear();
+         lastExperience.clear();
          return;
       }
       for (Set<UUID> group : ChainManager.groups()) {
@@ -50,6 +57,7 @@ public final class SharedStatsManager {
       if (players.size() == 1) {
          ServerPlayer only = players.get(0);
          lastStates.put(only.getUUID(), current(only));
+         lastExperience.put(only.getUUID(), only.totalExperience);
          return;
       }
       float minHealth = Float.MAX_VALUE;
@@ -60,18 +68,27 @@ public final class SharedStatsManager {
          minFood = Math.min(minFood, player.getFoodData().getFoodLevel());
          minSaturation = Math.min(minSaturation, player.getFoodData().getSaturationLevel());
       }
+      int maxExperience = 0;
+      for (ServerPlayer player : players) {
+         maxExperience = Math.max(maxExperience, player.totalExperience);
+      }
       for (ServerPlayer player : players) {
          applyState(player, minHealth, minFood, minSaturation, false);
+         applyExperienceDelta(player, maxExperience - player.totalExperience);
          lastStates.put(player.getUUID(), new PlayerState(player.getHealth(), player.getFoodData().getFoodLevel(), player.getFoodData().getSaturationLevel()));
+         lastExperience.put(player.getUUID(), player.totalExperience);
       }
+      shareEffects(players);
    }
 
    public static void remove(UUID playerId) {
       lastStates.remove(playerId);
+      lastExperience.remove(playerId);
    }
 
    public static void clear() {
       lastStates.clear();
+      lastExperience.clear();
    }
 
    private static void processGroup(MinecraftServer server, Set<UUID> group) {
@@ -82,10 +99,11 @@ public final class SharedStatsManager {
       if (players.size() == 1) {
          ServerPlayer only = players.get(0);
          lastStates.put(only.getUUID(), current(only));
+         lastExperience.put(only.getUUID(), only.totalExperience);
          return;
       }
       for (ServerPlayer player : players) {
-         if (!lastStates.containsKey(player.getUUID())) {
+         if (!lastStates.containsKey(player.getUUID()) || !lastExperience.containsKey(player.getUUID())) {
             initializeGroup(server, group);
             return;
          }
@@ -108,6 +126,8 @@ public final class SharedStatsManager {
          }
       }
       if (!dirty) {
+         shareExperience(players);
+         shareEffects(players);
          return;
       }
 
@@ -145,6 +165,71 @@ public final class SharedStatsManager {
       if (deadPlayer != null && deadPlayer.isAlive()) {
          deadPlayer.kill(deadPlayer.level());
       }
+      shareExperience(players);
+      shareEffects(players);
+   }
+
+   private static void shareExperience(List<ServerPlayer> players) {
+      int totalDelta = 0;
+      for (ServerPlayer player : players) {
+         Integer previous = lastExperience.get(player.getUUID());
+         if (previous == null) {
+            for (ServerPlayer member : players) {
+               lastExperience.put(member.getUUID(), member.totalExperience);
+            }
+            return;
+         }
+         totalDelta += player.totalExperience - previous;
+      }
+      for (ServerPlayer player : players) {
+         int previous = lastExperience.get(player.getUUID());
+         applyExperienceDelta(player, previous + totalDelta - player.totalExperience);
+         lastExperience.put(player.getUUID(), player.totalExperience);
+      }
+   }
+
+   private static void applyExperienceDelta(ServerPlayer player, int delta) {
+      if (delta == 0) {
+         return;
+      }
+      player.giveExperiencePoints(delta);
+      player.connection.send(new ClientboundSetExperiencePacket(player.experienceProgress, player.experienceLevel, player.totalExperience));
+   }
+
+   private static void shareEffects(List<ServerPlayer> players) {
+      effectScratch.clear();
+      for (ServerPlayer player : players) {
+         for (MobEffectInstance effect : player.getActiveEffects()) {
+            effectScratch.merge(effect.getEffect(), effect, SharedStatsManager::strongerEffect);
+         }
+      }
+      if (effectScratch.isEmpty()) {
+         return;
+      }
+      for (ServerPlayer player : players) {
+         for (MobEffectInstance best : effectScratch.values()) {
+            MobEffectInstance current = player.getEffect(best.getEffect());
+            boolean missing = current == null;
+            boolean weaker = !missing && current.getAmplifier() < best.getAmplifier();
+            boolean shorter = !missing
+               && current.getAmplifier() == best.getAmplifier()
+               && current.getDuration() + 40 < best.getDuration();
+            if (!missing && !weaker && !shorter) {
+               continue;
+            }
+            if (!missing) {
+               player.removeEffect(best.getEffect());
+            }
+            player.addEffect(new MobEffectInstance(best));
+         }
+      }
+   }
+
+   private static MobEffectInstance strongerEffect(MobEffectInstance first, MobEffectInstance second) {
+      if (first.getAmplifier() != second.getAmplifier()) {
+         return first.getAmplifier() > second.getAmplifier() ? first : second;
+      }
+      return first.getDuration() >= second.getDuration() ? first : second;
    }
 
    private static void applyState(ServerPlayer player, float health, int food, float saturation, boolean hurtFeedback) {

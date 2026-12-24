@@ -6,15 +6,32 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 
 public class LeadRenderPipeline {
    private float[] scratch = new float[6 * 25];
+   private final double[] routeX = new double[4];
+   private final double[] routeY = new double[4];
+   private final double[] routeZ = new double[4];
+   private final double[] routeFrac = new double[4];
+   private final double[] cornerX = new double[2];
+   private final double[] cornerY = new double[2];
+   private final double[] cornerZ = new double[2];
+   private final double[] boxX = new double[8];
+   private final double[] boxY = new double[8];
+   private final double[] boxZ = new double[8];
 
    public void register() {
       LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> this.render(context));
@@ -40,37 +57,78 @@ public class LeadRenderPipeline {
          }
          Vec3 start = waist(first, partialTick);
          Vec3 end = waist(second, partialTick);
-         double sx = start.x - cameraPos.x;
-         double sy = start.y - cameraPos.y;
-         double sz = start.z - cameraPos.z;
-         double ex = end.x - cameraPos.x;
-         double ey = end.y - cameraPos.y;
-         double ez = end.z - cameraPos.z;
-         double dx = ex - sx;
-         double dy = ey - sy;
-         double dz = ez - sz;
-         double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-         if (dist < 0.1) {
+         double startX = start.x - cameraPos.x;
+         double startY = start.y - cameraPos.y;
+         double startZ = start.z - cameraPos.z;
+         double endX = end.x - cameraPos.x;
+         double endY = end.y - cameraPos.y;
+         double endZ = end.z - cameraPos.z;
+         double dx = endX - startX;
+         double dy = endY - startY;
+         double dz = endZ - startZ;
+         double directDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+         if (directDist < 0.1) {
             continue;
          }
+
+         int corners = this.routeCorners(mc, start, end);
+         boolean routed = corners > 0;
+         double dist = directDist;
+         if (routed) {
+            this.routeX[0] = startX;
+            this.routeY[0] = startY;
+            this.routeZ[0] = startZ;
+            for (int k = 0; k < corners; k++) {
+               this.routeX[k + 1] = this.cornerX[k] - cameraPos.x;
+               this.routeY[k + 1] = this.cornerY[k] - cameraPos.y;
+               this.routeZ[k + 1] = this.cornerZ[k] - cameraPos.z;
+            }
+            this.routeX[corners + 1] = endX;
+            this.routeY[corners + 1] = endY;
+            this.routeZ[corners + 1] = endZ;
+            int segments = corners + 1;
+            double total = 0.0;
+            this.routeFrac[0] = 0.0;
+            for (int k = 0; k < segments; k++) {
+               double lx = this.routeX[k + 1] - this.routeX[k];
+               double ly = this.routeY[k + 1] - this.routeY[k];
+               double lz = this.routeZ[k + 1] - this.routeZ[k];
+               if (lx * lx + ly * ly + lz * lz < 1.0E-6) {
+                  routed = false;
+                  break;
+               }
+               total += Math.sqrt(lx * lx + ly * ly + lz * lz);
+               this.routeFrac[k + 1] = total;
+            }
+            if (!routed) {
+               corners = 0;
+            } else {
+               dist = total;
+               for (int k = 1; k <= segments; k++) {
+                  this.routeFrac[k] /= total;
+               }
+               this.routeFrac[segments] = 1.0;
+            }
+         }
+
          double slack = Math.max(0.0, link.length() - dist);
-         double sag = Math.min(1.1, slack * 0.32);
-         double mx = (sx + ex) * 0.5;
-         double my = (sy + ey) * 0.5 - sag;
-         double mz = (sz + ez) * 0.5;
-         if (mx * mx + my * my + mz * mz > 16384.0) {
+         double sag = routed ? 0.0 : Math.min(1.1, slack * 0.32);
+         double midX = (startX + endX) * 0.5;
+         double midY = (startY + endY) * 0.5 - sag;
+         double midZ = (startZ + endZ) * 0.5;
+         if (!routed && midX * midX + midY * midY + midZ * midZ > 16384.0) {
             continue;
          }
-         double swayAmp = Math.min(0.4, slack * 0.22);
+         double swayAmp = routed ? 0.0 : Math.min(0.4, slack * 0.22);
          if (swayAmp > 0.001) {
             double phase = ((link.player1().hashCode() ^ link.player2().hashCode()) & 255) * 0.37;
             double sway = Math.sin(swayTime + phase) * swayAmp;
-            double hl = Math.sqrt(dx * dx + dz * dz);
-            if (hl > 1.0E-4) {
-               mx += -dz / hl * sway;
-               mz += dx / hl * sway;
+            double horizontal = Math.sqrt(dx * dx + dz * dz);
+            if (horizontal > 1.0E-4) {
+               midX += -dz / horizontal * sway;
+               midZ += dx / horizontal * sway;
             }
-            my += Math.sin(swayTime * 1.3 + phase * 1.7) * Math.min(0.12, slack * 0.06);
+            midY += Math.sin(swayTime * 1.3 + phase * 1.7) * Math.min(0.12, slack * 0.06);
          }
 
          int steps = Math.max(6, Math.min(24, (int)Math.ceil(dist * 1.5)));
@@ -81,15 +139,41 @@ public class LeadRenderPipeline {
          }
          float[] p = this.scratch;
          int rightBase = points * 3;
+         int segments = corners + 1;
 
          for (int i = 0; i < points; i++) {
             double t = (double)i / steps;
-            double u = 1.0 - t;
-            double cx = u * u * sx + 2.0 * u * t * mx + t * t * ex;
-            double cy = u * u * sy + 2.0 * u * t * my + t * t * ey;
-            double cz = u * u * sz + 2.0 * u * t * mz + t * t * ez;
-            double tx = 2.0 * u * (mx - sx) + 2.0 * t * (ex - mx);
-            double tz = 2.0 * u * (mz - sz) + 2.0 * t * (ez - mz);
+            double cx;
+            double cy;
+            double cz;
+            double tx;
+            double tz;
+            if (routed) {
+               int segment = 0;
+               while (segment < segments - 1 && t > this.routeFrac[segment + 1]) {
+                  segment++;
+               }
+               double from = this.routeFrac[segment];
+               double span = this.routeFrac[segment + 1] - from;
+               double u = span > 1.0E-9 ? (t - from) / span : 0.0;
+               if (u < 0.0) {
+                  u = 0.0;
+               } else if (u > 1.0) {
+                  u = 1.0;
+               }
+               cx = this.routeX[segment] + (this.routeX[segment + 1] - this.routeX[segment]) * u;
+               cy = this.routeY[segment] + (this.routeY[segment + 1] - this.routeY[segment]) * u;
+               cz = this.routeZ[segment] + (this.routeZ[segment + 1] - this.routeZ[segment]) * u;
+               tx = this.routeX[segment + 1] - this.routeX[segment];
+               tz = this.routeZ[segment + 1] - this.routeZ[segment];
+            } else {
+               double u = 1.0 - t;
+               cx = u * u * startX + 2.0 * u * t * midX + t * t * endX;
+               cy = u * u * startY + 2.0 * u * t * midY + t * t * endY;
+               cz = u * u * startZ + 2.0 * u * t * midZ + t * t * endZ;
+               tx = 2.0 * u * (midX - startX) + 2.0 * t * (endX - midX);
+               tz = 2.0 * u * (midZ - startZ) + 2.0 * t * (endZ - midZ);
+            }
             double len = Math.sqrt(tx * tx + tz * tz);
             double px;
             double pz;
@@ -132,6 +216,109 @@ public class LeadRenderPipeline {
             consumer.addVertex(pose, p[ri], p[ri + 1], p[ri + 2]).setColor(0.62F * shade, 0.5F * shade, 0.34F * shade, 1.0F).setLight(light);
          }
       }
+   }
+
+   private int routeCorners(Minecraft mc, Vec3 start, Vec3 end) {
+      BlockHitResult hit = mc.level.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, mc.player));
+      if (hit.getType() != HitResult.Type.BLOCK) {
+         return 0;
+      }
+      BlockPos blockPos = hit.getBlockPos();
+      BlockState state = mc.level.getBlockState(blockPos);
+      VoxelShape shape = state.getCollisionShape(mc.level, blockPos);
+      if (shape.isEmpty()) {
+         return 0;
+      }
+      AABB box = shape.bounds().move(blockPos).inflate(0.08);
+      for (int c = 0; c < 8; c++) {
+         this.boxX[c] = (c & 1) == 0 ? box.minX : box.maxX;
+         this.boxY[c] = (c & 2) == 0 ? box.minY : box.maxY;
+         this.boxZ[c] = (c & 4) == 0 ? box.minZ : box.maxZ;
+      }
+      int visibleFromStart = 0;
+      int visibleFromEnd = 0;
+      for (int c = 0; c < 8; c++) {
+         if (this.cornerVisible(start, box, c)) {
+            visibleFromStart |= 1 << c;
+         }
+         if (this.cornerVisible(end, box, c)) {
+            visibleFromEnd |= 1 << c;
+         }
+      }
+      int bestFirst = -1;
+      int bestSecond = -1;
+      double bestScore = Double.MAX_VALUE;
+      int both = visibleFromStart & visibleFromEnd;
+      for (int c = 0; c < 8; c++) {
+         if ((both & 1 << c) == 0) {
+            continue;
+         }
+         double score = distance(start, this.boxX[c], this.boxY[c], this.boxZ[c]) + distance(end, this.boxX[c], this.boxY[c], this.boxZ[c]);
+         if (score < bestScore) {
+            bestScore = score;
+            bestFirst = c;
+            bestSecond = c;
+         }
+      }
+      for (int c1 = 0; c1 < 8; c1++) {
+         if ((visibleFromStart & 1 << c1) == 0) {
+            continue;
+         }
+         for (int axis = 0; axis < 3; axis++) {
+            int c2 = c1 ^ 1 << axis;
+            if ((visibleFromEnd & 1 << c2) == 0) {
+               continue;
+            }
+            double score = distance(start, this.boxX[c1], this.boxY[c1], this.boxZ[c1])
+               + distance(this.boxX[c1], this.boxY[c1], this.boxZ[c1], this.boxX[c2], this.boxY[c2], this.boxZ[c2])
+               + distance(end, this.boxX[c2], this.boxY[c2], this.boxZ[c2]);
+            if (score < bestScore) {
+               bestScore = score;
+               bestFirst = c1;
+               bestSecond = c2;
+            }
+         }
+      }
+      if (bestFirst < 0) {
+         return 0;
+      }
+      this.cornerX[0] = this.boxX[bestFirst];
+      this.cornerY[0] = this.boxY[bestFirst];
+      this.cornerZ[0] = this.boxZ[bestFirst];
+      if (bestSecond != bestFirst) {
+         this.cornerX[1] = this.boxX[bestSecond];
+         this.cornerY[1] = this.boxY[bestSecond];
+         this.cornerZ[1] = this.boxZ[bestSecond];
+         return 2;
+      }
+      return 1;
+   }
+
+   private boolean cornerVisible(Vec3 point, AABB box, int corner) {
+      return this.axisVisible(point.x, box.minX, box.maxX, (corner & 1) != 0)
+         && this.axisVisible(point.y, box.minY, box.maxY, (corner & 2) != 0)
+         && this.axisVisible(point.z, box.minZ, box.maxZ, (corner & 4) != 0);
+   }
+
+   private boolean axisVisible(double point, double min, double max, boolean high) {
+      if (point >= min && point <= max) {
+         return true;
+      }
+      return high ? point >= max : point <= min;
+   }
+
+   private static double distance(Vec3 point, double x, double y, double z) {
+      double dx = point.x - x;
+      double dy = point.y - y;
+      double dz = point.z - z;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz);
+   }
+
+   private static double distance(double x1, double y1, double z1, double x2, double y2, double z2) {
+      double dx = x1 - x2;
+      double dy = y1 - y2;
+      double dz = z1 - z2;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz);
    }
 
    private int light(Player player) {
