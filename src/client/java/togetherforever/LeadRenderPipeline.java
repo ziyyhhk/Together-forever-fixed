@@ -1,6 +1,7 @@
 package togetherforever;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -13,10 +14,10 @@ import org.joml.Matrix4f;
 
 public class LeadRenderPipeline {
    public void register() {
-      LevelRenderEvents.AFTER_SOLID_FEATURES.register((LevelRenderEvents.AfterSolidFeatures)context -> this.render(context));
+      LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> this.render(context));
    }
 
-   private void render(LevelRenderEvents.AfterSolidFeatures context) {
+   private void render(LevelRenderContext context) {
       Minecraft mc = Minecraft.getInstance();
       if (mc.level == null || mc.player == null || ClientChainManager.links.isEmpty()) {
          return;
