@@ -1,4 +1,4 @@
-﻿package togetherforever;
+package togetherforever;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.ArrayList;

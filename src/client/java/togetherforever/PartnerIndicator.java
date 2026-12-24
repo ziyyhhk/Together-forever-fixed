@@ -1,4 +1,4 @@
-﻿package togetherforever;
+package togetherforever;
 
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
