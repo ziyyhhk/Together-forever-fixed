@@ -17,7 +17,9 @@ hunger, XP, potion effects and lives. Works with 2 or more players.
 | Stay together | You can't move more than **7 blocks** away from anyone you're linked to — a vanilla-style lead line is drawn between you |
 | Corner routing | The lead line bends around blocks that sit between you instead of clipping through them |
 | Brace / crouch resist | **Crouch** to anchor yourself — a crouching player is never pulled, and crouching blocks emergency corrections on both ends of a link |
+| Piggyback carry | Empty-hand right-click a linked friend who is **crouching** to climb on their back; **Shift** or **Jump** hops off |
 | Partner indicator | A gold marker floats over linked partners on screen; an off-screen arrow with name and distance points to partners behind you or out of view |
+| Shared inventory cursors | When linked players open inventory/container screens, each client shows the others' mouse cursor, name tag, and carried item (throttled to 50 ms and only while a container is open) |
 
 Linked players form a chain, so you can link a whole group friend-to-friend
 (A–B, B–C, …) and everyone stays together. Going through a portal or
@@ -25,6 +27,13 @@ logging back in pulls the group back together, dying together means
 everyone dies together, and you respawn together. XP earned by anyone is
 shared by the whole group, and potion effects spread to every linked
 player (strongest amplifier and longest duration win).
+
+The lead also behaves like a swing rope: airborne players keep their
+tangential swing motion instead of just getting yanked straight back.
+Eating chorus fruit, throwing an ender pearl, using a firework rocket
+while elytra-flying, and crossing portals pull the whole linked group
+along. First links award **What Could Go Wrong?** (2 players),
+**Blame the Third Person** (3 players), and **One Braincell** (4+ players).
 
 ## Admin commands
 
