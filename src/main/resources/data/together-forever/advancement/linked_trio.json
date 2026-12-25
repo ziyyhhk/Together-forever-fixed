@@ -1,0 +1,28 @@
+{
+  "parent": "minecraft:adventure/root",
+  "criteria": {
+    "link": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "announce_to_chat": true,
+    "description": {
+      "translate": "advancements.together-forever.linked_trio.description"
+    },
+    "frame": "task",
+    "icon": {
+      "id": "minecraft:lead"
+    },
+    "show_toast": true,
+    "title": {
+      "translate": "advancements.together-forever.linked_trio.title"
+    }
+  },
+  "requirements": [
+    [
+      "link"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

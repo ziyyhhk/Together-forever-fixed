@@ -211,14 +211,17 @@ public final class SharedInventoryManager {
             state.removePendingInventory(member);
          }
          if (component.size() > 1) {
-            createBacking(level, component, inventory, excluded);
+            // Everyone still linked in this component shares the new backing,
+            // including the player who cut one link but remains linked to others.
+            // Leaving that player on the removed group's old lists duplicated items.
+            createBacking(level, component, inventory, Set.of());
          } else {
             UUID playerId = component.iterator().next();
-            if (excluded.contains(playerId)) {
-               continue;
-            }
             ServerPlayer member = level.getServer().getPlayerList().getPlayer(playerId);
             if (eligible(member)) {
+               // Detach singleton components from the removed shared lists too.
+               // The cutter keeps only the tool handled by the interaction code
+               // plus any returned lead, instead of a second copy of everything.
                applyPrivate(member, inventory);
             } else {
                state.putPendingInventory(playerId, inventory);

@@ -66,7 +66,7 @@ public final class ClientChainManager {
             continue;
          }
          Entity partner = client.level.getPlayerByUUID(partnerId);
-         if (partner == null || partner.getVehicle() != null) {
+         if (partner == null || (partner.getVehicle() != null && partner.getVehicle() != me)) {
             continue;
          }
          double mx = me.getX();
@@ -91,9 +91,23 @@ public final class ClientChainManager {
          Vec3 velocity = me.getDeltaMovement();
          double radial = velocity.dot(toPartner);
          if (radial < 0.0) {
-            me.setDeltaMovement(velocity.subtract(toPartner.scale(radial)));
+            velocity = velocity.subtract(toPartner.scale(radial));
          }
-         double correction = Math.min((dist - len) * 0.5, 0.35);
+         boolean airborne = !me.onGround();
+         if (airborne) {
+            double excess = dist - len;
+            double inward = Math.min(0.075, 0.028 + excess * 0.004);
+            velocity = velocity.add(toPartner.scale(inward));
+            Vec3 tangent = velocity.subtract(toPartner.scale(velocity.dot(toPartner)));
+            if (tangent.lengthSqr() > 0.0025) {
+               velocity = velocity.add(tangent.normalize().scale(partner.onGround() ? 0.014 : 0.008));
+            }
+            if (velocity.lengthSqr() > 16.0) {
+               velocity = velocity.normalize().scale(4.0);
+            }
+            me.setDeltaMovement(velocity);
+         }
+         double correction = Math.min((dist - len) * 0.5, airborne ? 0.18 : 0.35);
          if (me.onGround()) {
             double hl = Math.sqrt(dirX * dirX + dirZ * dirZ);
             if (hl < 1.0E-4) {

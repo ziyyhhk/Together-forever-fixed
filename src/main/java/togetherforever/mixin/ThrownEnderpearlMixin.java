@@ -23,6 +23,7 @@ public abstract class ThrownEnderpearlMixin {
       if (group == null) {
          return;
       }
+      ChainManager.markTeleportFollow(group);
       for (UUID id : group) {
          if (id.equals(player.getUUID())) {
             continue;

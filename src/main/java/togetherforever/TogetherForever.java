@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
 
 public class TogetherForever implements ModInitializer {
    public static final String MOD_ID = "together-forever";
@@ -24,7 +26,10 @@ public class TogetherForever implements ModInitializer {
       PayloadTypeRegistry.clientboundPlay().register(ChainPayload.TYPE, ChainPayload.CODEC);
       PayloadTypeRegistry.clientboundPlay().register(ChainBreakPayload.TYPE, ChainBreakPayload.CODEC);
       PayloadTypeRegistry.clientboundPlay().register(ChainResetPayload.TYPE, ChainResetPayload.CODEC);
+      PayloadTypeRegistry.clientboundPlay().register(RemoteCursorPayload.TYPE, RemoteCursorPayload.CODEC);
+      PayloadTypeRegistry.serverboundPlay().register(CursorPayload.TYPE, CursorPayload.CODEC);
       ChainManager.register();
+      CursorSync.register();
       AdminCommands.register();
 
       ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
@@ -34,7 +39,14 @@ public class TogetherForever implements ModInitializer {
       ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
          SharedInventoryManager.onDisconnect(handler.player);
          SharedStatsManager.remove(handler.player.getUUID());
+         CursorSync.onDisconnect(handler.player.getUUID());
          ChainManager.onDisconnect(handler.player.getUUID());
+      });
+      UseItemCallback.EVENT.register((player, world, hand) -> {
+         if (!world.isClientSide() && player instanceof ServerPlayer actor) {
+            boostGroupFromRocket(actor, hand);
+         }
+         return InteractionResult.PASS;
       });
       ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, origin, destination) -> ChainManager.onDimensionChange(player, destination));
       ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
@@ -52,11 +64,12 @@ public class TogetherForever implements ModInitializer {
          boolean isLead = stack.is(Items.LEAD);
          boolean isShears = stack.is(Items.SHEARS);
          boolean isLavaBucket = stack.is(Items.LAVA_BUCKET);
-         if (!isLead && !isShears && !isLavaBucket) {
+         boolean isEmptyHand = stack.isEmpty();
+         if (!isLead && !isShears && !isLavaBucket && !isEmptyHand) {
             return InteractionResult.PASS;
          }
          if (world.isClientSide()) {
-            return entity instanceof Player ? InteractionResult.SUCCESS : InteractionResult.PASS;
+            return !isEmptyHand && entity instanceof Player ? InteractionResult.SUCCESS : InteractionResult.PASS;
          }
          if (!(player instanceof ServerPlayer actor) || !(entity instanceof ServerPlayer target)) {
             return InteractionResult.PASS;
@@ -70,6 +83,33 @@ public class TogetherForever implements ModInitializer {
             return InteractionResult.FAIL;
          }
 
+         if (isEmptyHand) {
+            PlayerChain piggyChain = ChainManager.findChain(actor.getUUID(), target.getUUID());
+            if (piggyChain == null) {
+               return InteractionResult.PASS;
+            }
+            if (actor.getVehicle() == target) {
+               actor.stopRiding();
+               actor.sendSystemMessage(Component.literal("You hopped off " + target.getName().getString() + "."));
+               actor.swing(hand);
+               return InteractionResult.SUCCESS;
+            }
+            if (!target.isCrouching()) {
+               return InteractionResult.PASS;
+            }
+            if (actor.getVehicle() != null || target.isVehicle() || !target.getPassengers().isEmpty()) {
+               actor.sendSystemMessage(Component.literal("That piggyback spot is taken."));
+               return InteractionResult.FAIL;
+            }
+            if (actor.startRiding(target, true, true)) {
+               target.sendSystemMessage(Component.literal(actor.getName().getString() + " climbed on your back. They hop off with Shift or Jump."));
+               actor.sendSystemMessage(Component.literal("Piggyback! Shift or Jump hops off."));
+               actor.swing(hand);
+               return InteractionResult.SUCCESS;
+            }
+            return InteractionResult.FAIL;
+         }
+
          if (isLead) {
             if (actor.level() != target.level()) {
                actor.sendSystemMessage(Component.literal("You must be in the same dimension to link with a lead."));
@@ -80,15 +120,25 @@ public class TogetherForever implements ModInitializer {
                return InteractionResult.FAIL;
             }
             PlayerChain chain = new PlayerChain(actor.getUUID(), target.getUUID());
-            if (!ChainManager.addChain(actor.level(), chain)) {
-               actor.sendSystemMessage(Component.literal("Could not create that lead link."));
-               return InteractionResult.FAIL;
-            }
+            boolean consumedLead = false;
             if (!actor.isCreative()) {
+               // Spend the lead before addChain merges inventories. Shrinking
+               // after the merge hit the old stack object and left a copy behind.
                stack.shrink(1);
+               consumedLead = true;
                if (stack.isEmpty()) {
                   actor.setItemInHand(hand, ItemStack.EMPTY);
                }
+            }
+            if (!ChainManager.addChain(actor.level(), chain)) {
+               if (consumedLead) {
+                  ItemStack replacement = new ItemStack(Items.LEAD);
+                  if (!actor.getInventory().add(replacement)) {
+                     actor.drop(replacement, false);
+                  }
+               }
+               actor.sendSystemMessage(Component.literal("Could not create that lead link."));
+               return InteractionResult.FAIL;
             }
             world.playSound(null, actor.getX(), actor.getY(), actor.getZ(), SoundEvents.LEAD_TIED, SoundSource.PLAYERS, 1.0F, 1.0F);
             actor.sendSystemMessage(Component.literal("Linked to " + target.getName().getString() + " with a lead. Stay within " + (int)PlayerChain.LINK_LENGTH + " blocks!"));
@@ -101,10 +151,23 @@ public class TogetherForever implements ModInitializer {
          if (existing == null) {
             return InteractionResult.PASS;
          }
-         ChainManager.removeChain(actor.level(), existing, null);
+         ItemStack tool = stack.copy();
+         if (!actor.isCreative()) {
+            // Take the tool out of the shared snapshot before the split. Leaving
+            // it in copied it to the other side while the cutter kept the old list.
+            actor.setItemInHand(hand, ItemStack.EMPTY);
+         }
+         boolean removed = ChainManager.removeChain(actor.level(), existing, actor);
+         if (!removed) {
+            if (!actor.isCreative()) {
+               actor.setItemInHand(hand, tool);
+            }
+            return InteractionResult.FAIL;
+         }
          if (!actor.isCreative()) {
             if (isShears) {
-               stack.hurtAndBreak(1, actor, hand);
+               actor.setItemInHand(hand, tool);
+               tool.hurtAndBreak(1, actor, hand);
                ItemStack lead = new ItemStack(Items.LEAD);
                if (!actor.getInventory().add(lead)) {
                   actor.drop(lead, false);
@@ -120,5 +183,40 @@ public class TogetherForever implements ModInitializer {
          actor.swing(hand);
          return InteractionResult.SUCCESS;
       });
+   }
+
+   private static void boostGroupFromRocket(ServerPlayer actor, InteractionHand hand) {
+      if (!actor.isFallFlying() || !actor.getItemInHand(hand).is(Items.FIREWORK_ROCKET)) {
+         return;
+      }
+      java.util.Set<java.util.UUID> group = ChainManager.groupOf(actor.getUUID());
+      if (group == null || group.size() < 2) {
+         return;
+      }
+      Vec3 look = actor.getLookAngle();
+      if (look.lengthSqr() < 1.0E-6) {
+         return;
+      }
+      look = look.normalize();
+      for (java.util.UUID id : group) {
+         if (id.equals(actor.getUUID())) {
+            continue;
+         }
+         ServerPlayer partner = actor.level().getServer().getPlayerList().getPlayer(id);
+         if (partner == null || !partner.isAlive() || partner.isSpectator() || partner.getVehicle() != null) {
+            continue;
+         }
+         if (!partner.isFallFlying()) {
+            partner.tryToStartFallFlying();
+         }
+         Vec3 boosted = partner.getDeltaMovement().add(look.scale(1.05));
+         double speedSq = boosted.lengthSqr();
+         if (speedSq > 12.25) {
+            boosted = boosted.scale(3.5 / Math.sqrt(speedSq));
+         }
+         partner.setDeltaMovement(boosted);
+         partner.hurtMarked = true;
+         partner.level().playSound(null, partner.getX(), partner.getY(), partner.getZ(), SoundEvents.FIREWORK_ROCKET_LAUNCH, SoundSource.PLAYERS, 0.7F, 1.0F);
+      }
    }
 }

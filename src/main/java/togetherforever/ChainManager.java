@@ -13,11 +13,15 @@ import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
 public final class ChainManager {
@@ -25,7 +29,13 @@ public final class ChainManager {
    private static final List<Set<UUID>> connectedGroups = new ArrayList<>();
    private static final Map<UUID, Set<UUID>> groupByPlayer = new HashMap<>();
    private static final Set<UUID> deathHandled = new HashSet<>();
+   private static final Map<UUID, double[]> lastPositions = new HashMap<>();
+   private static final Map<UUID, ResourceKey<Level>> lastDimensions = new HashMap<>();
+   private static final Map<UUID, Long> followCooldowns = new HashMap<>();
+   private static final Map<UUID, UUID> dimensionLeaders = new HashMap<>();
    private static int tickCounter;
+   private static long elapsedTicks;
+   private static boolean dimensionFollowActive;
 
    private ChainManager() {
    }
@@ -43,7 +53,13 @@ public final class ChainManager {
          ChainState state = ChainState.getServerState(overworld);
          linksByKey.clear();
          deathHandled.clear();
+         lastPositions.clear();
+         lastDimensions.clear();
+         followCooldowns.clear();
+         dimensionLeaders.clear();
          tickCounter = 0;
+         elapsedTicks = 0L;
+         dimensionFollowActive = false;
          for (PlayerChain chain : state.chains) {
             if (chain != null && !chain.player1.equals(chain.player2)) {
                linksByKey.putIfAbsent(ChainManager.LinkKey.of(chain.player1, chain.player2), chain);
@@ -61,8 +77,15 @@ public final class ChainManager {
          connectedGroups.clear();
          groupByPlayer.clear();
          deathHandled.clear();
+         lastPositions.clear();
+         lastDimensions.clear();
+         followCooldowns.clear();
+         dimensionLeaders.clear();
          SharedStatsManager.clear();
+         CursorSync.clear();
          tickCounter = 0;
+         elapsedTicks = 0L;
+         dimensionFollowActive = false;
       });
    }
 
@@ -78,6 +101,7 @@ public final class ChainManager {
       Set<UUID> group = groupOf(chain.player1);
       if (group != null) {
          SharedStatsManager.initializeGroup(level.getServer(), group);
+         awardLinkAchievement(level.getServer(), group, null);
       }
       saveState(level);
       broadcastLink(level.getServer(), chain);
@@ -89,6 +113,15 @@ public final class ChainManager {
       List<Set<UUID>> before = copyGroups();
       if (linksByKey.remove(key) == null) {
          return false;
+      }
+      MinecraftServer server = level.getServer();
+      ServerPlayer first = server.getPlayerList().getPlayer(chain.player1);
+      ServerPlayer second = server.getPlayerList().getPlayer(chain.player2);
+      if (first != null && first.getVehicle() == second) {
+         first.stopRiding();
+      }
+      if (second != null && second.getVehicle() == first) {
+         second.stopRiding();
       }
       updateGroups();
       SharedInventoryManager.onChainRemoved(level, before, copyGroups(), chain, excludedPlayer);
@@ -190,26 +223,100 @@ public final class ChainManager {
          }
       }
       SharedStatsManager.initializeGroup(server, group);
+      awardLinkAchievement(server, group, player.getUUID());
    }
 
    public static void onDisconnect(UUID playerId) {
       deathHandled.remove(playerId);
+      lastPositions.remove(playerId);
+      lastDimensions.remove(playerId);
+      followCooldowns.remove(playerId);
+      dimensionLeaders.remove(playerId);
+      dimensionLeaders.values().removeIf(leader -> leader.equals(playerId));
    }
 
    public static void onDimensionChange(ServerPlayer player, ServerLevel destination) {
-      Set<UUID> group = groupOf(player.getUUID());
-      if (group == null) {
+      if (dimensionFollowActive) {
          return;
       }
-      MinecraftServer server = destination.getServer();
+      Set<UUID> group = groupOf(player.getUUID());
+      if (group == null || group.size() < 2) {
+         return;
+      }
+      // A piggyback passenger follows the carrier through the transition itself.
+      Entity vehicle = player.getVehicle();
+      if (vehicle instanceof ServerPlayer carrier
+         && carrier.level().dimension().equals(destination.dimension())
+         && group.contains(carrier.getUUID())) {
+         return;
+      }
       for (UUID id : group) {
-         if (id.equals(player.getUUID())) {
+         dimensionLeaders.put(id, player.getUUID());
+      }
+      markFollowCooldown(group, 30L);
+      followDimensionGroup(destination.getServer(), player, group);
+      updateTrackedPosition(player);
+   }
+
+   private static void followDimensionGroup(MinecraftServer server, ServerPlayer leader, Set<UUID> group) {
+      if (dimensionFollowActive || leader == null || group == null) {
+         return;
+      }
+      dimensionFollowActive = true;
+      try {
+         ServerLevel destination = leader.level();
+         for (UUID id : group) {
+            if (id.equals(leader.getUUID())) {
+               continue;
+            }
+            ServerPlayer partner = server.getPlayerList().getPlayer(id);
+            if (partner == null || !partner.isAlive() || partner.isSpectator()) {
+               continue;
+            }
+            if (partner.level().dimension().equals(destination.dimension())) {
+               continue;
+            }
+            if (partner.getVehicle() == leader) {
+               continue;
+            }
+            partner.teleportTo(destination, leader.getX(), leader.getY(), leader.getZ(), Set.of(), partner.getYRot(), partner.getXRot(), true);
+            partner.setPortalCooldown();
+            updateTrackedPosition(partner);
+         }
+      } finally {
+         dimensionFollowActive = false;
+      }
+   }
+
+   private static void followDimensionLeaders(MinecraftServer server) {
+      if (dimensionLeaders.isEmpty()) {
+         return;
+      }
+      for (UUID leaderId : new ArrayList<>(new HashSet<>(dimensionLeaders.values()))) {
+         Set<UUID> group = groupOf(leaderId);
+         if (group == null) {
+            dimensionLeaders.values().removeIf(leaderId::equals);
             continue;
          }
-         ServerPlayer partner = server.getPlayerList().getPlayer(id);
-         if (partner != null && partner.level().dimension() != destination.dimension()) {
-            partner.teleportTo(destination, player.getX(), player.getY(), player.getZ(), Set.of(), partner.getYRot(), partner.getXRot(), true);
-            partner.setPortalCooldown();
+         ServerPlayer leader = server.getPlayerList().getPlayer(leaderId);
+         if (leader == null || !leader.isAlive() || leader.isSpectator()) {
+            dimensionLeaders.values().removeIf(leaderId::equals);
+            continue;
+         }
+         boolean allTogether = true;
+         for (UUID id : group) {
+            ServerPlayer member = server.getPlayerList().getPlayer(id);
+            if (member != null && member.level().dimension() != leader.level().dimension()) {
+               allTogether = false;
+               break;
+            }
+         }
+         if (allTogether) {
+            for (UUID id : group) {
+               dimensionLeaders.remove(id);
+            }
+         } else {
+            followDimensionGroup(server, leader, group);
          }
       }
    }
@@ -221,6 +328,8 @@ public final class ChainManager {
       }
       Set<UUID> group = groupOf(id);
       SharedStatsManager.remove(id);
+      lastPositions.remove(id);
+      lastDimensions.remove(id);
       if (group == null) {
          return;
       }
@@ -239,6 +348,9 @@ public final class ChainManager {
 
    public static void onPlayerRespawn(ServerPlayer player) {
       deathHandled.remove(player.getUUID());
+      lastPositions.remove(player.getUUID());
+      lastDimensions.remove(player.getUUID());
+      followCooldowns.remove(player.getUUID());
       SharedInventoryManager.onRespawn(player);
       sendLinksTo(player);
       Set<UUID> group = groupOf(player.getUUID());
@@ -262,15 +374,20 @@ public final class ChainManager {
 
    public static void tick(MinecraftServer server) {
       tickCounter++;
+      elapsedTicks++;
       SharedStatsManager.tick(server, tickCounter);
       SharedInventoryManager.tick(server, tickCounter);
       if (linksByKey.isEmpty()) {
          return;
       }
+      if (tickCounter % 5 == 0) {
+         followDimensionLeaders(server);
+      }
+      detectSuddenTeleports(server);
       for (PlayerChain chain : linksByKey.values()) {
          ServerPlayer first = server.getPlayerList().getPlayer(chain.player1);
          ServerPlayer second = server.getPlayerList().getPlayer(chain.player2);
-         if (!constrainable(first) || !constrainable(second) || first.level() != second.level()) {
+         if (!constrainable(first, second) || !constrainable(second, first) || first.level() != second.level()) {
             continue;
          }
          double ax = first.getX();
@@ -290,10 +407,12 @@ public final class ChainManager {
          double dirX = dx / dist;
          double dirY = dy / dist;
          double dirZ = dz / dist;
-         cancelOutwardVelocity(first, dirX, dirY, dirZ);
-         cancelOutwardVelocity(second, -dirX, -dirY, -dirZ);
+         boolean firstGround = first.onGround();
+         boolean secondGround = second.onGround();
+         applyTetherForce(first, dirX, dirY, dirZ, excess, firstGround, !firstGround && secondGround);
+         applyTetherForce(second, -dirX, -dirY, -dirZ, excess, secondGround, !secondGround && firstGround);
 
-         if (dist <= chain.length + 10.0) {
+         if (dist <= chain.length + 18.0) {
             continue;
          }
          boolean firstBrace = first.isCrouching();
@@ -313,9 +432,20 @@ public final class ChainManager {
             teleportToEdge(second, ax, ay, az, dirX, dirY, dirZ, chain.length);
          }
       }
+      updateTrackedPositions(server);
    }
 
    private static void teleportToEdge(ServerPlayer mover, double anchorX, double anchorY, double anchorZ, double dirX, double dirY, double dirZ, double length) {
+      Vec3 velocity = mover.getDeltaMovement();
+      double outward = velocity.x * dirX + velocity.y * dirY + velocity.z * dirZ;
+      double keepX = velocity.x;
+      double keepY = velocity.y;
+      double keepZ = velocity.z;
+      if (outward > 0.0) {
+         keepX = (velocity.x - dirX * outward) * 0.8;
+         keepY = (velocity.y - dirY * outward) * 0.8;
+         keepZ = (velocity.z - dirZ * outward) * 0.8;
+      }
       mover.teleportTo(
          mover.level(),
          anchorX + dirX * length,
@@ -326,31 +456,226 @@ public final class ChainManager {
          mover.getXRot(),
          true
       );
-      mover.setDeltaMovement(Vec3.ZERO);
+      mover.setDeltaMovement(keepX, keepY, keepZ);
+      mover.hurtMarked = true;
       mover.fallDistance = 0.0;
+      Set<UUID> group = groupOf(mover.getUUID());
+      if (group != null) {
+         markFollowCooldown(group, 20L);
+      }
+      updateTrackedPosition(mover);
    }
 
-   private static boolean constrainable(ServerPlayer player) {
-      return player != null
-         && player.isAlive()
-         && !player.isCreative()
-         && !player.isSpectator()
-         && player.getVehicle() == null
-         && !player.isVehicle();
+   private static boolean constrainable(ServerPlayer player, ServerPlayer partner) {
+      if (player == null || !player.isAlive() || player.isCreative() || player.isSpectator()) {
+         return false;
+      }
+      Entity vehicle = player.getVehicle();
+      if (vehicle != null) {
+         return vehicle == partner;
+      }
+      Entity passenger = player.getFirstPassenger();
+      return passenger == null || passenger == partner;
    }
 
-   private static void cancelOutwardVelocity(ServerPlayer player, double dirX, double dirY, double dirZ) {
-      Vec3 toward = new Vec3(dirX, dirY, dirZ);
+   private static void applyTetherForce(
+      ServerPlayer player,
+      double towardX,
+      double towardY,
+      double towardZ,
+      double excess,
+      boolean grounded,
+      boolean anchoredByPartner
+   ) {
       Vec3 velocity = player.getDeltaMovement();
-      double radial = velocity.dot(toward);
+      double vx = velocity.x;
+      double vy = velocity.y;
+      double vz = velocity.z;
+      double radial = vx * towardX + vy * towardY + vz * towardZ;
+      boolean changed = false;
       if (radial < 0.0) {
-         player.setDeltaMovement(velocity.subtract(toward.scale(radial)));
+         vx -= towardX * radial;
+         vy -= towardY * radial;
+         vz -= towardZ * radial;
+         changed = true;
+      }
+
+      boolean brace = grounded && player.isCrouching();
+      double inward = 0.0;
+      if (!brace) {
+         if (!grounded) {
+            inward = Math.min(0.055, 0.018 + excess * 0.004);
+         } else if (excess > 2.0) {
+            inward = 0.008;
+         }
+      }
+      if (inward > 0.0) {
+         vx += towardX * inward;
+         vy += towardY * inward;
+         vz += towardZ * inward;
+         changed = true;
+      }
+
+      if (!grounded && !brace) {
+         double tangentRadial = vx * towardX + vy * towardY + vz * towardZ;
+         double tx = vx - towardX * tangentRadial;
+         double ty = vy - towardY * tangentRadial;
+         double tz = vz - towardZ * tangentRadial;
+         double tangentSpeedSq = tx * tx + ty * ty + tz * tz;
+         if (tangentSpeedSq > 0.0016) {
+            double tangentSpeed = Math.sqrt(tangentSpeedSq);
+            double boost = anchoredByPartner ? 0.014 : 0.008;
+            vx += tx / tangentSpeed * boost;
+            vy += ty / tangentSpeed * boost;
+            vz += tz / tangentSpeed * boost;
+            changed = true;
+         }
+      }
+
+      if (changed) {
+         double speedSq = vx * vx + vy * vy + vz * vz;
+         if (speedSq > 16.0) {
+            double scale = 4.0 / Math.sqrt(speedSq);
+            vx *= scale;
+            vy *= scale;
+            vz *= scale;
+         }
+         player.setDeltaMovement(vx, vy, vz);
          player.hurtMarked = true;
       }
    }
 
    private static double waistOffset(Entity entity) {
       return Math.min(0.9, entity.getBbHeight() * 0.5);
+   }
+
+   private static void detectSuddenTeleports(MinecraftServer server) {
+      for (Set<UUID> group : connectedGroups) {
+         ServerPlayer source = null;
+         double sourceOldX = 0.0;
+         double sourceOldY = 0.0;
+         double sourceOldZ = 0.0;
+         for (UUID id : group) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player == null || !player.isAlive() || player.isCreative() || player.isSpectator()) {
+               continue;
+            }
+            double[] last = lastPositions.get(id);
+            ResourceKey<Level> lastDimension = lastDimensions.get(id);
+            if (last == null || lastDimension == null || !lastDimension.equals(player.level().dimension())) {
+               continue;
+            }
+            if (player.getVehicle() != null) {
+               continue;
+            }
+            Long cooldown = followCooldowns.get(id);
+            if (cooldown != null && cooldown > elapsedTicks) {
+               continue;
+            }
+            double dx = player.getX() - last[0];
+            double dy = player.getY() - last[1];
+            double dz = player.getZ() - last[2];
+            if (dx * dx + dy * dy + dz * dz > 20.0) {
+               source = player;
+               sourceOldX = last[0];
+               sourceOldY = last[1];
+               sourceOldZ = last[2];
+               break;
+            }
+         }
+         if (source == null) {
+            continue;
+         }
+         double deltaX = source.getX() - sourceOldX;
+         double deltaY = source.getY() - sourceOldY;
+         double deltaZ = source.getZ() - sourceOldZ;
+         for (UUID id : group) {
+            if (id.equals(source.getUUID())) {
+               continue;
+            }
+            ServerPlayer partner = server.getPlayerList().getPlayer(id);
+            if (partner == null || !partner.isAlive() || partner.isCreative() || partner.isSpectator()) {
+               continue;
+            }
+            if (partner.level() != source.level() || partner.getVehicle() != null) {
+               continue;
+            }
+            double[] partnerLast = lastPositions.get(id);
+            double baseX = partnerLast == null ? partner.getX() : partnerLast[0];
+            double baseY = partnerLast == null ? partner.getY() : partnerLast[1];
+            double baseZ = partnerLast == null ? partner.getZ() : partnerLast[2];
+            partner.teleportTo(source.level(), baseX + deltaX, baseY + deltaY, baseZ + deltaZ, Set.of(), partner.getYRot(), partner.getXRot(), true);
+            partner.setDeltaMovement(0.0, 0.0, 0.0);
+            partner.fallDistance = 0.0;
+            updateTrackedPosition(partner);
+         }
+         updateTrackedPosition(source);
+         markFollowCooldown(group, 12L);
+      }
+   }
+
+   private static void updateTrackedPositions(MinecraftServer server) {
+      for (Set<UUID> group : connectedGroups) {
+         for (UUID id : group) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) {
+               updateTrackedPosition(player);
+            }
+         }
+      }
+   }
+
+   private static void updateTrackedPosition(ServerPlayer player) {
+      if (player == null) {
+         return;
+      }
+      double[] stored = lastPositions.get(player.getUUID());
+      if (stored == null) {
+         stored = new double[3];
+         lastPositions.put(player.getUUID(), stored);
+      }
+      stored[0] = player.getX();
+      stored[1] = player.getY();
+      stored[2] = player.getZ();
+      lastDimensions.put(player.getUUID(), player.level().dimension());
+   }
+
+   public static void markTeleportFollow(Set<UUID> group) {
+      markFollowCooldown(group, 12L);
+   }
+
+   private static void markFollowCooldown(Set<UUID> group, long ticks) {
+      if (group == null) {
+         return;
+      }
+      long until = elapsedTicks + ticks;
+      for (UUID id : group) {
+         followCooldowns.put(id, until);
+      }
+   }
+
+   private static void awardLinkAchievement(MinecraftServer server, Set<UUID> group, UUID onlyPlayer) {
+      if (server == null || group == null || group.size() < 2) {
+         return;
+      }
+      String path = group.size() == 2 ? "linked_pair" : group.size() == 3 ? "linked_trio" : "linked_quad";
+      AdvancementHolder holder = server.getAdvancements().get(Identifier.fromNamespaceAndPath(TogetherForever.MOD_ID, path));
+      if (holder == null) {
+         return;
+      }
+      if (onlyPlayer != null) {
+         ServerPlayer player = server.getPlayerList().getPlayer(onlyPlayer);
+         if (player != null) {
+            player.getAdvancements().award(holder, "link");
+         }
+         return;
+      }
+      for (UUID id : group) {
+         ServerPlayer player = server.getPlayerList().getPlayer(id);
+         if (player != null) {
+            player.getAdvancements().award(holder, "link");
+         }
+      }
    }
 
    private static void updateGroups() {
