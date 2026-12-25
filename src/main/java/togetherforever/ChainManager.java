@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -22,6 +23,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 public final class ChainManager {
@@ -233,7 +235,7 @@ public final class ChainManager {
             shouldTeleport = player.distanceTo(partner) > length;
          }
          if (shouldTeleport) {
-            player.teleportTo(partner.level(), partner.getX(), partner.getY(), partner.getZ(), Set.of(), player.getYRot(), player.getXRot(), true);
+            safeTeleport(player, partner.getX(), partner.getY(), partner.getZ(), player.getYRot(), player.getXRot());
             player.sendSystemMessage(Component.literal("Teleported to your lead partner."));
             partner.sendSystemMessage(Component.literal("Your lead partner logged in and was teleported to you."));
          }
@@ -295,7 +297,7 @@ public final class ChainManager {
             if (partner.getVehicle() == leader) {
                continue;
             }
-            partner.teleportTo(destination, leader.getX(), leader.getY(), leader.getZ(), Set.of(), partner.getYRot(), partner.getXRot(), true);
+            safeTeleport(partner, leader.getX(), leader.getY(), leader.getZ(), partner.getYRot(), partner.getXRot());
             partner.setPortalCooldown();
             updateTrackedPosition(partner);
          }
@@ -380,7 +382,7 @@ public final class ChainManager {
          }
          ServerPlayer partner = server.getPlayerList().getPlayer(id);
          if (partner != null && partner.isAlive() && !partner.isSpectator()) {
-            player.teleportTo(partner.level(), partner.getX(), partner.getY(), partner.getZ(), Set.of(), player.getYRot(), player.getXRot(), true);
+            safeTeleport(player, partner.getX(), partner.getY(), partner.getZ(), player.getYRot(), player.getXRot());
             player.sendSystemMessage(Component.literal("Respawned with your lead partner."));
             break;
          }
@@ -655,6 +657,36 @@ public final class ChainManager {
       stored[1] = player.getY();
       stored[2] = player.getZ();
       lastDimensions.put(player.getUUID(), player.level().dimension());
+   }
+
+   /**
+    * Teleports a player to a partner's position but nudges them sideways and upward so they never
+    * spawn inside a block or exactly on top of another player (which causes suffocation).
+    */
+   private static void safeTeleport(ServerPlayer player, double x, double y, double z, float yRot, float xRot) {
+      ServerLevel level = player.level();
+      double tx = x;
+      double ty = y;
+      double tz = z;
+
+      BlockPos pos = BlockPos.containing(tx, ty, tz);
+      BlockState state = level.getBlockState(pos);
+      if (state.isSolid() || !state.getCollisionShape(level, pos).isEmpty()) {
+         for (int i = 1; i <= 80; i++) {
+            BlockPos above = pos.above(i);
+            BlockState aboveState = level.getBlockState(above);
+            if (!aboveState.isSolid() && aboveState.getCollisionShape(level, above).isEmpty()) {
+               ty = above.getY() + 0.5;
+               break;
+            }
+         }
+      }
+
+      tx += 0.5;
+      tz += 0.5;
+
+      player.teleportTo(level, tx, ty, tz, Set.of(), yRot, xRot, true);
+      player.fallDistance = 0.0f;
    }
 
    public static void markTeleportFollow(Set<UUID> group) {

@@ -60,7 +60,11 @@ public class LeadRenderPipeline {
 
    private void render(LevelRenderContext context) {
       Minecraft mc = Minecraft.getInstance();
-      if (mc.level == null || mc.player == null || ClientChainManager.links.isEmpty()) {
+      if (mc.level == null || mc.player == null) {
+         return;
+      }
+      List<ChainPayload> groupPairs = ClientChainManager.getGroupPairs();
+      if (groupPairs.isEmpty()) {
          return;
       }
       this.frameCounter++;
@@ -71,14 +75,14 @@ public class LeadRenderPipeline {
       Matrix4f pose = context.poseStack().last().pose();
       double swayTime = System.currentTimeMillis() * 0.0022;
 
-      for (ChainPayload link : ClientChainManager.links) {
+      for (ChainPayload link : groupPairs) {
          try {
             this.renderLink(mc, link, partialTick, cameraPos, consumer, pose, swayTime);
          } catch (Throwable ignored) {
          }
       }
 
-      if (this.routeCaches.size() > ClientChainManager.links.size()) {
+      if (this.routeCaches.size() > groupPairs.size()) {
          this.routeCaches.removeIf(cache -> !hasLink(cache.first, cache.second));
       }
    }
@@ -195,8 +199,8 @@ public class LeadRenderPipeline {
       float[] p = this.scratch;
       int rightBase = points * 3;
       int segments = corners + 1;
-      float halfWidth = 0.062F;
-      float halfHeight = 0.042F;
+      float halfWidth = 0.16F;
+      float halfHeight = 0.10F;
 
       for (int i = 0; i < points; i++) {
          double t = (double)i / steps;

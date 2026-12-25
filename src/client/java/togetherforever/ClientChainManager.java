@@ -1,7 +1,13 @@
 package togetherforever;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -48,6 +54,61 @@ public final class ClientChainManager {
 
    private static boolean samePair(UUID a1, UUID a2, UUID b1, UUID b2) {
       return a1.equals(b1) && a2.equals(b2) || a1.equals(b2) && a2.equals(b1);
+   }
+
+   /**
+    * Returns every pairwise lead connection within each connected group.
+    * If A-B and B-C are linked, this returns A-B, B-C, and A-C so all three
+    * players see leads to each other (a triangle instead of a chain).
+    */
+   public static List<ChainPayload> getGroupPairs() {
+      Map<UUID, Set<UUID>> adjacency = new HashMap<>();
+      for (ChainPayload link : links) {
+         adjacency.computeIfAbsent(link.player1(), k -> new HashSet<>()).add(link.player2());
+         adjacency.computeIfAbsent(link.player2(), k -> new HashSet<>()).add(link.player1());
+      }
+      Set<UUID> visited = new HashSet<>();
+      List<ChainPayload> allPairs = new ArrayList<>();
+      for (UUID start : adjacency.keySet()) {
+         if (visited.contains(start)) {
+            continue;
+         }
+         Set<UUID> group = new HashSet<>();
+         Queue<UUID> queue = new ArrayDeque<>();
+         queue.add(start);
+         visited.add(start);
+         group.add(start);
+         while (!queue.isEmpty()) {
+            UUID current = queue.poll();
+            Set<UUID> neighbors = adjacency.get(current);
+            if (neighbors != null) {
+               for (UUID neighbor : neighbors) {
+                  if (!visited.contains(neighbor)) {
+                     visited.add(neighbor);
+                     group.add(neighbor);
+                     queue.add(neighbor);
+                  }
+               }
+            }
+         }
+         List<UUID> members = new ArrayList<>(group);
+         for (int i = 0; i < members.size(); i++) {
+            for (int j = i + 1; j < members.size(); j++) {
+               UUID a = members.get(i);
+               UUID b = members.get(j);
+               double length = PlayerChain.LINK_LENGTH;
+               for (ChainPayload link : links) {
+                  if ((link.player1().equals(a) && link.player2().equals(b))
+                     || (link.player1().equals(b) && link.player2().equals(a))) {
+                     length = link.length();
+                     break;
+                  }
+               }
+               allPairs.add(new ChainPayload(a, b, length));
+            }
+         }
+      }
+      return allPairs;
    }
 
    private static void apply(Minecraft client) {

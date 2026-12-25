@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.item.ItemStack;
 
 public final class ClientCursorManager {
-   private static final long SEND_INTERVAL_MS = 75L;
+   private static final long SEND_INTERVAL_MS = 16L;
    private static final long REMOTE_TIMEOUT_MS = 3000L;
    private static final int[] COLORS = {
       0xFFFFD27F, 0xFF7FD4FF, 0xFFFF9DE2, 0xFF9DFF8F, 0xFFFFB37F, 0xFFC49DFF, 0xFF8FFFE3, 0xFFFF8F8F
@@ -22,6 +22,8 @@ public final class ClientCursorManager {
       String name = "";
       float x;
       float y;
+      float targetX;
+      float targetY;
       ItemStack carried = ItemStack.EMPTY;
       long lastMs;
    }
@@ -50,8 +52,10 @@ public final class ClientCursorManager {
                remoteCursors.put(payload.player(), cursor);
             }
             cursor.name = payload.name() == null ? "" : payload.name();
-            cursor.x = payload.x();
-            cursor.y = payload.y();
+            cursor.targetX = payload.x();
+            cursor.targetY = payload.y();
+            cursor.x = cursor.targetX;
+            cursor.y = cursor.targetY;
             cursor.carried = payload.carried() == null ? ItemStack.EMPTY : payload.carried().copy();
             cursor.lastMs = System.currentTimeMillis();
          })
@@ -94,7 +98,7 @@ public final class ClientCursorManager {
       ItemStack carried = container.getMenu().getCarried();
       ItemStack carriedCopy = carried == null ? ItemStack.EMPTY : carried.copy();
       boolean carriedChanged = !sameStack(lastSentCarried, carriedCopy);
-      boolean moved = Math.abs(mouseX - lastSentX) > 1 || Math.abs(mouseY - lastSentY) > 1;
+      boolean moved = Math.abs(mouseX - lastSentX) > 0 || Math.abs(mouseY - lastSentY) > 0;
       if (!sentOpen || carriedChanged || (moved && now - lastSentMs >= SEND_INTERVAL_MS)) {
          sendCursor((float)mouseX / width, (float)mouseY / height, carriedCopy);
          lastSentMs = now;
@@ -117,8 +121,23 @@ public final class ClientCursorManager {
       }
 
       Minecraft client = mc;
+      long now = System.currentTimeMillis();
       for (Map.Entry<UUID, RemoteCursor> entry : remoteCursors.entrySet()) {
          RemoteCursor cursor = entry.getValue();
+         // Smoothly interpolate toward the latest reported position so remote cursors don't stutter.
+         float tx = cursor.targetX;
+         float ty = cursor.targetY;
+         float dx = tx - cursor.x;
+         float dy = ty - cursor.y;
+         float dist = (float)Math.sqrt(dx * dx + dy * dy);
+         if (dist > 0.001f) {
+            float step = 0.35f;
+            if (dist < step) {
+               step = dist;
+            }
+            cursor.x += dx / dist * step;
+            cursor.y += dy / dist * step;
+         }
          int x = Math.round(cursor.x * width);
          int y = Math.round(cursor.y * height);
          int color = COLORS[Math.floorMod(entry.getKey().hashCode(), COLORS.length)];
@@ -139,10 +158,11 @@ public final class ClientCursorManager {
    }
 
    private static void drawCursor(GuiGraphicsExtractor graphics, int x, int y, int color) {
-      graphics.fill(x - 1, y - 1, x + 3, y + 12, 0xFF14100A);
-      graphics.fill(x + 6, y + 6, x + 10, y + 8, 0xFF14100A);
-      graphics.fill(x, y, x + 2, y + 10, color);
-      graphics.fill(x + 2, y + 7, x + 8, y + 8, color);
+      // Larger, brighter cursor so it's easy to spot over the inventory.
+      graphics.fill(x - 2, y - 2, x + 6, y + 16, 0xFF14100A);
+      graphics.fill(x + 8, y + 8, x + 14, y + 10, 0xFF14100A);
+      graphics.fill(x, y, x + 4, y + 14, color);
+      graphics.fill(x + 4, y + 10, x + 10, y + 10, color);
    }
 
    private static boolean hasOwnLink(UUID playerId) {
