@@ -407,6 +407,7 @@ public final class ChainManager {
          double dirX = dx / dist;
          double dirY = dy / dist;
          double dirZ = dz / dist;
+         double excess = dist - chain.length;
          boolean firstGround = first.onGround();
          boolean secondGround = second.onGround();
          applyTetherForce(first, dirX, dirY, dirZ, excess, firstGround, !firstGround && secondGround);
