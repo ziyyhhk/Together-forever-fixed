@@ -121,7 +121,6 @@ public final class ClientCursorManager {
       }
 
       Minecraft client = mc;
-      long now = System.currentTimeMillis();
       for (Map.Entry<UUID, RemoteCursor> entry : remoteCursors.entrySet()) {
          RemoteCursor cursor = entry.getValue();
          // Smoothly interpolate toward the latest reported position so remote cursors don't stutter.
