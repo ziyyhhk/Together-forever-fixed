@@ -92,10 +92,15 @@ public final class ClientChainManager {
             }
          }
          List<UUID> members = new ArrayList<>(group);
+         Set<String> seenPairs = new HashSet<>();
          for (int i = 0; i < members.size(); i++) {
             for (int j = i + 1; j < members.size(); j++) {
                UUID a = members.get(i);
                UUID b = members.get(j);
+               String pairKey = a.compareTo(b) <= 0 ? a + "|" + b : b + "|" + a;
+               if (!seenPairs.add(pairKey)) {
+                  continue;
+               }
                double length = PlayerChain.LINK_LENGTH;
                for (ChainPayload link : links) {
                   if ((link.player1().equals(a) && link.player2().equals(b))

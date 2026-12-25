@@ -199,8 +199,8 @@ public class LeadRenderPipeline {
       float[] p = this.scratch;
       int rightBase = points * 3;
       int segments = corners + 1;
-      float halfWidth = 0.16F;
-      float halfHeight = 0.10F;
+      float halfWidth = 0.09F;
+      float halfHeight = 0.07F;
 
       for (int i = 0; i < points; i++) {
          double t = (double)i / steps;

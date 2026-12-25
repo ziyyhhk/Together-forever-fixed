@@ -669,24 +669,40 @@ public final class ChainManager {
       double ty = y;
       double tz = z;
 
-      BlockPos pos = BlockPos.containing(tx, ty, tz);
-      BlockState state = level.getBlockState(pos);
-      if (state.isSolid() || !state.getCollisionShape(level, pos).isEmpty()) {
-         for (int i = 1; i <= 80; i++) {
-            BlockPos above = pos.above(i);
-            BlockState aboveState = level.getBlockState(above);
-            if (!aboveState.isSolid() && aboveState.getCollisionShape(level, above).isEmpty()) {
-               ty = above.getY() + 0.5;
-               break;
-            }
-         }
+      // Raise y until the target block is air (never spawn inside a block).
+      int guard = 0;
+      while (!isAirBlock(level, tx, ty, tz) && guard++ < 80) {
+         ty += 1.0;
       }
 
-      tx += 0.5;
-      tz += 0.5;
+      // Nudge sideways in a few small offsets so we don't share the exact block with the partner.
+      double[][] offsets = {
+         {0.5, 0.0}, {-0.5, 0.0}, {0.0, 0.5}, {0.0, -0.5}, {0.5, 0.5}, {-0.5, -0.5}, {1.0, 0.0}, {-1.0, 0.0}
+      };
+      boolean placed = false;
+      for (double[] off : offsets) {
+         double nx = tx + off[0];
+         double nz = tz + off[1];
+         if (isAirBlock(level, nx, ty, nz)) {
+            tx = nx;
+            tz = nz;
+            placed = true;
+            break;
+         }
+      }
+      if (!placed) {
+         tx += 0.5;
+         tz += 0.5;
+      }
 
       player.teleportTo(level, tx, ty, tz, Set.of(), yRot, xRot, true);
       player.fallDistance = 0.0f;
+   }
+
+   private static boolean isAirBlock(ServerLevel level, double x, double y, double z) {
+      BlockPos pos = BlockPos.containing(x, y, z);
+      BlockState state = level.getBlockState(pos);
+      return !state.isSolid() && state.getCollisionShape(level, pos).isEmpty();
    }
 
    public static void markTeleportFollow(Set<UUID> group) {
