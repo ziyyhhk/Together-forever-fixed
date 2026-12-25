@@ -12,6 +12,7 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 
 public class ChainState extends SavedData {
    public List<PlayerChain> chains = new ArrayList<>();
+   public boolean unlinkLocked;
    public static final Codec<PlayerChain> CHAIN_CODEC = RecordCodecBuilder.create(
       instance -> instance.group(
             UUIDUtil.CODEC.fieldOf("p1").forGetter(c -> c.player1),
@@ -21,7 +22,11 @@ public class ChainState extends SavedData {
          .apply(instance, PlayerChain::new)
    );
    public static final Codec<ChainState> CODEC = RecordCodecBuilder.create(
-      instance -> instance.group(CHAIN_CODEC.listOf().fieldOf("chains").forGetter(state -> state.chains)).apply(instance, ChainState::new)
+      instance -> instance.group(
+            CHAIN_CODEC.listOf().fieldOf("chains").forGetter(state -> state.chains),
+            Codec.BOOL.optionalFieldOf("unlinkLocked", false).forGetter(state -> state.unlinkLocked)
+         )
+         .apply(instance, (chains, unlinkLocked) -> new ChainState(chains, unlinkLocked))
    );
    public static final SavedDataType<ChainState> TYPE = new SavedDataType(
       Identifier.fromNamespaceAndPath("togetherforever", "togetherforever_chains"), ChainState::new, CODEC, null
@@ -31,7 +36,12 @@ public class ChainState extends SavedData {
    }
 
    public ChainState(List<PlayerChain> chains) {
+      this(chains, false);
+   }
+
+   public ChainState(List<PlayerChain> chains, boolean unlinkLocked) {
       this.chains = new ArrayList<>(chains);
+      this.unlinkLocked = unlinkLocked;
    }
 
    public static ChainState getServerState(ServerLevel level) {

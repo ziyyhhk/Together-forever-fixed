@@ -24,8 +24,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Matrix4f;
 
 public class LeadRenderPipeline {
-   private static final int ROUTE_REFRESH_FRAMES = 4;
-   private static final double ROUTE_MOVE_EPS_SQ = 0.04;
+   private static final int ROUTE_REFRESH_FRAMES = 8;
+   private static final double ROUTE_MOVE_EPS_SQ = 0.09;
 
    private static final class RouteCache {
       UUID first;
@@ -195,8 +195,8 @@ public class LeadRenderPipeline {
       float[] p = this.scratch;
       int rightBase = points * 3;
       int segments = corners + 1;
-      float halfWidth = 0.045F;
-      float halfHeight = 0.03F;
+      float halfWidth = 0.062F;
+      float halfHeight = 0.042F;
 
       for (int i = 0; i < points; i++) {
          double t = (double)i / steps;

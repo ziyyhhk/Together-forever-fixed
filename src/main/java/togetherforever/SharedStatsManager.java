@@ -61,8 +61,9 @@ public final class SharedStatsManager {
          lastExperience.clear();
          return;
       }
+      boolean syncEffects = tickCounter % 4 == 0;
       for (Set<UUID> group : ChainManager.groups()) {
-         processGroup(server, group);
+         processGroup(server, group, syncEffects);
       }
    }
 
@@ -111,7 +112,7 @@ public final class SharedStatsManager {
       lastExperience.clear();
    }
 
-   private static void processGroup(MinecraftServer server, Set<UUID> group) {
+   private static void processGroup(MinecraftServer server, Set<UUID> group, boolean syncEffects) {
       List<ServerPlayer> players = onlineMembers(server, group);
       if (players.isEmpty()) {
          return;
@@ -147,7 +148,9 @@ public final class SharedStatsManager {
       }
       if (!dirty) {
          shareExperience(players);
-         shareEffects(players);
+         if (syncEffects) {
+            shareEffects(players);
+         }
          return;
       }
 
@@ -186,7 +189,9 @@ public final class SharedStatsManager {
          deadPlayer.kill(deadPlayer.level());
       }
       shareExperience(players);
-      shareEffects(players);
+      if (syncEffects) {
+         shareEffects(players);
+      }
    }
 
    private static void shareExperience(List<ServerPlayer> players) {

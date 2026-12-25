@@ -87,25 +87,44 @@ public final class ClientChainManager {
          double dirX = dx / dist;
          double dirY = dy / dist;
          double dirZ = dz / dist;
-         Vec3 toPartner = new Vec3(dirX, dirY, dirZ);
-         Vec3 velocity = me.getDeltaMovement();
-         double radial = velocity.dot(toPartner);
+         Vec3 currentVelocity = me.getDeltaMovement();
+         double vx = currentVelocity.x;
+         double vy = currentVelocity.y;
+         double vz = currentVelocity.z;
+         double radial = vx * dirX + vy * dirY + vz * dirZ;
          if (radial < 0.0) {
-            velocity = velocity.subtract(toPartner.scale(radial));
+            vx -= dirX * radial;
+            vy -= dirY * radial;
+            vz -= dirZ * radial;
          }
          boolean airborne = !me.onGround();
          if (airborne) {
             double excess = dist - len;
             double inward = Math.min(0.075, 0.028 + excess * 0.004);
-            velocity = velocity.add(toPartner.scale(inward));
-            Vec3 tangent = velocity.subtract(toPartner.scale(velocity.dot(toPartner)));
-            if (tangent.lengthSqr() > 0.0025) {
-               velocity = velocity.add(tangent.normalize().scale(partner.onGround() ? 0.014 : 0.008));
+            vx += dirX * inward;
+            vy += dirY * inward;
+            vz += dirZ * inward;
+            double tangentRadial = vx * dirX + vy * dirY + vz * dirZ;
+            double tx = vx - dirX * tangentRadial;
+            double ty = vy - dirY * tangentRadial;
+            double tz = vz - dirZ * tangentRadial;
+            double tangentSq = tx * tx + ty * ty + tz * tz;
+            if (tangentSq > 0.0025) {
+               double boost = (partner.onGround() ? 0.014 : 0.008) / Math.sqrt(tangentSq);
+               vx += tx * boost;
+               vy += ty * boost;
+               vz += tz * boost;
             }
-            if (velocity.lengthSqr() > 16.0) {
-               velocity = velocity.normalize().scale(4.0);
+            double speedSq = vx * vx + vy * vy + vz * vz;
+            if (speedSq > 16.0) {
+               double scale = 4.0 / Math.sqrt(speedSq);
+               vx *= scale;
+               vy *= scale;
+               vz *= scale;
             }
-            me.setDeltaMovement(velocity);
+            me.setDeltaMovement(vx, vy, vz);
+         } else if (radial < 0.0) {
+            me.setDeltaMovement(vx, vy, vz);
          }
          double correction = Math.min((dist - len) * 0.5, airborne ? 0.18 : 0.35);
          if (me.onGround()) {
@@ -115,7 +134,7 @@ public final class ClientChainManager {
             }
             me.move(MoverType.PLAYER, new Vec3(dirX / hl * correction, 0.0, dirZ / hl * correction));
          } else {
-            me.move(MoverType.PLAYER, toPartner.scale(correction));
+            me.move(MoverType.PLAYER, new Vec3(dirX * correction, dirY * correction, dirZ * correction));
          }
       }
    }

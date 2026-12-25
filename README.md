@@ -47,6 +47,10 @@ All `/together` commands require gamemaster permission (permission level 2 / op)
 | `/together unlink <player> <other>` | Force-unlink two specific players |
 | `/together unlink <player> all` | Cut every chain attached to a player |
 | `/together length <first> <second> <length>` | Change an existing chain's max length (1–64 blocks) |
+| `/together unlinklock` | Toggle player unlinking (default: unlocked) |
+| `/together unlinklock on` | Lock unlinking — normal players can't cut leads with shears/lava buckets; admins still can |
+| `/together unlinklock off` | Unlock unlinking — players can cut leads normally again |
+| `/together unlinklock status` | Show whether player unlinking is locked |
 
 Changes persist across restarts and sync to every connected client instantly.
 

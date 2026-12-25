@@ -9,7 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 
 public final class CursorSync {
-   private static final long MIN_INTERVAL_MS = 50L;
+   private static final long MIN_INTERVAL_MS = 75L;
    private static final Map<UUID, Long> lastSentMs = new HashMap<>();
 
    private CursorSync() {

@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.world.item.ItemStack;
 
 public final class ClientCursorManager {
-   private static final long SEND_INTERVAL_MS = 50L;
+   private static final long SEND_INTERVAL_MS = 75L;
    private static final long REMOTE_TIMEOUT_MS = 3000L;
    private static final int[] COLORS = {
       0xFFFFD27F, 0xFF7FD4FF, 0xFFFF9DE2, 0xFF9DFF8F, 0xFFFFB37F, 0xFFC49DFF, 0xFF8FFFE3, 0xFFFF8F8F

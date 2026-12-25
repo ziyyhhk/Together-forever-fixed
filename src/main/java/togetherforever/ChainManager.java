@@ -36,6 +36,7 @@ public final class ChainManager {
    private static int tickCounter;
    private static long elapsedTicks;
    private static boolean dimensionFollowActive;
+   private static boolean unlinkLocked;
 
    private ChainManager() {
    }
@@ -51,6 +52,7 @@ public final class ChainManager {
       ServerLifecycleEvents.SERVER_STARTED.register(server -> {
          ServerLevel overworld = server.overworld();
          ChainState state = ChainState.getServerState(overworld);
+         unlinkLocked = state.unlinkLocked;
          linksByKey.clear();
          deathHandled.clear();
          lastPositions.clear();
@@ -86,6 +88,7 @@ public final class ChainManager {
          tickCounter = 0;
          elapsedTicks = 0L;
          dimensionFollowActive = false;
+         unlinkLocked = false;
       });
    }
 
@@ -140,6 +143,19 @@ public final class ChainManager {
 
    public static PlayerChain findChain(UUID player1, UUID player2) {
       return linksByKey.get(ChainManager.LinkKey.of(player1, player2));
+   }
+
+   public static boolean isUnlinkLocked() {
+      return unlinkLocked;
+   }
+
+   public static boolean setUnlinkLocked(ServerLevel level, boolean locked) {
+      if (unlinkLocked == locked) {
+         return false;
+      }
+      unlinkLocked = locked;
+      saveState(level);
+      return true;
    }
 
    public static List<PlayerChain> allChains() {
@@ -730,6 +746,7 @@ public final class ChainManager {
       ChainState state = ChainState.getServerState(level);
       state.chains.clear();
       state.chains.addAll(linksByKey.values());
+      state.unlinkLocked = unlinkLocked;
       state.setDirty();
    }
 

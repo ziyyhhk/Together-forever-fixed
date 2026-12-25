@@ -58,6 +58,13 @@ public final class AdminCommands {
                         )
                   )
             )
+            .then(
+               Commands.literal("unlinklock")
+                  .executes(context -> setUnlinkLocked(context, !ChainManager.isUnlinkLocked()))
+                  .then(Commands.literal("on").executes(context -> setUnlinkLocked(context, true)))
+                  .then(Commands.literal("off").executes(context -> setUnlinkLocked(context, false)))
+                  .then(Commands.literal("status").executes(AdminCommands::unlinkLockStatus))
+            )
       ));
    }
 
@@ -172,6 +179,48 @@ public final class AdminCommands {
       source.sendSuccess(() -> Component.literal(msg), true);
       notify(first, second, "An admin set your chain length to " + formatLength(chain.length) + " blocks.");
       return 1;
+   }
+
+   private static int setUnlinkLocked(CommandContext<CommandSourceStack> context, boolean locked) {
+      CommandSourceStack source = context.getSource();
+      if (!ChainManager.setUnlinkLocked(source.getLevel(), locked)) {
+         String message = locked
+            ? "Player unlinking is already locked. Only admins can unlink."
+            : "Player unlinking is already unlocked. Players can cut leads with shears or a lava bucket.";
+         source.sendFailure(Component.literal(message));
+         return 0;
+      }
+      String message = locked
+         ? "Player unlinking locked. Only admins can unlink leads now."
+         : "Player unlinking unlocked. Players can cut leads again.";
+      source.sendSuccess(() -> Component.literal(message), true);
+      notifyLinkedPlayers(source.getServer(), message);
+      return 1;
+   }
+
+   private static int unlinkLockStatus(CommandContext<CommandSourceStack> context) {
+      CommandSourceStack source = context.getSource();
+      String message = ChainManager.isUnlinkLocked()
+         ? "Player unlinking is LOCKED. Only admins can unlink."
+         : "Player unlinking is unlocked. Players can cut leads with shears or a lava bucket.";
+      source.sendSuccess(() -> Component.literal(message), false);
+      return ChainManager.isUnlinkLocked() ? 1 : 0;
+   }
+
+   private static void notifyLinkedPlayers(MinecraftServer server, String message) {
+      java.util.Set<UUID> notified = new java.util.HashSet<>();
+      Component component = Component.literal(message);
+      for (PlayerChain chain : ChainManager.allChains()) {
+         for (UUID id : new UUID[]{chain.player1, chain.player2}) {
+            if (!notified.add(id)) {
+               continue;
+            }
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) {
+               player.sendSystemMessage(component);
+            }
+         }
+      }
    }
 
    private static void notify(ServerPlayer first, ServerPlayer second, String message) {

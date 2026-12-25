@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
@@ -150,6 +151,10 @@ public class TogetherForever implements ModInitializer {
          PlayerChain existing = ChainManager.findChain(actor.getUUID(), target.getUUID());
          if (existing == null) {
             return InteractionResult.PASS;
+         }
+         if (ChainManager.isUnlinkLocked() && !Commands.LEVEL_GAMEMASTERS.check(actor.permissions())) {
+            actor.sendSystemMessage(Component.literal("Leads are locked by an admin. Only admins can unlink right now."));
+            return InteractionResult.FAIL;
          }
          ItemStack tool = stack.copy();
          if (!actor.isCreative()) {
