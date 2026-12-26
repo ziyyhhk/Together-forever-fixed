@@ -52,7 +52,6 @@ public class LeadRenderPipeline {
    private final double[] boxY = new double[8];
    private final double[] boxZ = new double[8];
    private final List<RouteCache> routeCaches = new ArrayList<>();
-   private long frameCounter;
 
    public void register() {
       LevelRenderEvents.AFTER_SOLID_FEATURES.register(this::render);
@@ -67,7 +66,6 @@ public class LeadRenderPipeline {
       if (groupPairs.isEmpty()) {
          return;
       }
-      this.frameCounter++;
       float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
       Vec3 cameraPos = mc.gameRenderer.getMainCamera().position();
       MultiBufferSource bufferSource = context.bufferSource();
